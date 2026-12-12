@@ -1,8 +1,11 @@
-name: Build Android APK
+name: Build Android APK & Publish Release
 
 on:
   push:
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -18,11 +21,23 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Accept Android SDK Licenses & Install SDK 36.1
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          mkdir -p "$SDK_ROOT/licenses"
+          SDK_MGR="$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -n "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
+            "$SDK_MGR" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
+
       - name: Prepare debug signing keystore
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
+          if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+          if [ ! -s debug.keystore ]; then
+            rm -f debug.keystore
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
@@ -36,11 +51,31 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            -Dorg.gradle.configuration-cache=false
+
+      - name: Prepare APK for Release
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          test -f "$APK_PATH"
+          cp "$APK_PATH" Kotha-Kotha-Bolo.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-${{ github.run_number }}
+          name: Kotha - Kotha Bolo v1.0.${{ github.run_number }}
+          make_latest: true
+          files: Kotha-Kotha-Bolo.apk
+          body: |
+            Direct Android APK for **Kotha - Kotha Bolo** (18+).
+            Tap **Kotha-Kotha-Bolo.apk** below to download and install on your Android phone.
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Kotha-Kotha-Bolo-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: Kotha-Kotha-Bolo.apk
           if-no-files-found: error

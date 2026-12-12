@@ -1,0 +1,6 @@
+{
+  "name": "Kotha - Kotha Bolo",
+  "description": "18+ random video call and chat app with Bangla/English UI, auto-translation across 11 languages, gifts, subscriptions, verification, and built-in admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

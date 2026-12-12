@@ -1,0 +1,295 @@
+{
+  "entities": {
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private user account, wallet, settings, and safety state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "displayName": { "type": "string" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "age": { "type": "integer" },
+        "dateOfBirth": { "type": "string" },
+        "country": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "aboutMe": { "type": "string" },
+        "preferredGender": { "type": "string", "enum": ["MALE", "FEMALE", "ALL"] },
+        "preferredLanguage": { "type": "string" },
+        "ownLanguage": { "type": "string" },
+        "audioEnabled": { "type": "boolean" },
+        "videoEnabled": { "type": "boolean" },
+        "freeNow": { "type": "boolean" },
+        "settingsCompleted": { "type": "boolean" },
+        "appLanguage": { "type": "string", "enum": ["EN", "BN"] },
+        "autoTranslationEnabled": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "darkMode": { "type": "boolean" },
+        "showStatsPublicly": { "type": "boolean" },
+        "coinBalance": { "type": "integer" },
+        "coinExpiresAtMs": { "type": "integer" },
+        "freeVideoCallsLeft": { "type": "integer" },
+        "freeAudioCallsLeft": { "type": "integer" },
+        "dailyBonusVideoLeft": { "type": "integer" },
+        "dailyBonusAudioLeft": { "type": "integer" },
+        "lastBonusDate": { "type": "string" },
+        "streakDays": { "type": "integer" },
+        "subscriptionActive": { "type": "boolean" },
+        "subscriptionPlanDays": { "type": "integer" },
+        "subscriptionEndDateMs": { "type": "integer" },
+        "subscriptionCancelled": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["NONE", "PENDING", "APPROVED", "REJECTED"] },
+        "topTalker": { "type": "boolean" },
+        "withdrawBalanceTaka": { "type": "integer" },
+        "lockedWithdrawBalanceTaka": { "type": "integer" },
+        "totalTalkMinutes": { "type": "integer" },
+        "totalGiftsReceived": { "type": "integer" },
+        "reportCount": { "type": "integer" },
+        "banLevel": { "type": "integer" },
+        "bannedUntilMs": { "type": "integer" },
+        "warningMessage": { "type": "string" },
+        "blockedUids": { "type": "array" },
+        "friendedUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "ServerTimestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "ServerTimestamp" }
+      },
+      "required": ["userId", "displayName", "gender", "age", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public discovery profile without PII for matching and Online Now.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "age": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "country": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "aboutMe": { "type": "string" },
+        "ownLanguage": { "type": "string" },
+        "preferredGender": { "type": "string" },
+        "audioEnabled": { "type": "boolean" },
+        "videoEnabled": { "type": "boolean" },
+        "online": { "type": "boolean" },
+        "freeNow": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "topTalker": { "type": "boolean" },
+        "showStatsPublicly": { "type": "boolean" },
+        "totalTalkMinutes": { "type": "integer" },
+        "totalGiftsReceived": { "type": "integer" },
+        "lastOnlineAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "age", "gender", "country", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Admin and Moderator authorization record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["MAIN_ADMIN", "MODERATOR"] },
+        "adminPhone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Mutual friendship and chat thread metadata.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "userAId": { "type": "string" },
+        "userBId": { "type": "string" },
+        "userAName": { "type": "string" },
+        "userBName": { "type": "string" },
+        "userAAvatar": { "type": "string" },
+        "userBAvatar": { "type": "string" },
+        "userAVerified": { "type": "boolean" },
+        "userBVerified": { "type": "boolean" },
+        "userAFreeMsgCount": { "type": "integer" },
+        "userBFreeMsgCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "BLOCKED"] },
+        "lastMessage": { "type": "string" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "userAId", "userBId", "status", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a friendship chat thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "messageType": { "type": "string", "enum": ["TEXT", "VOICE", "PHOTO"] },
+        "text": { "type": "string" },
+        "translatedText": { "type": "string" },
+        "sourceLanguage": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
+        "photoUri": { "type": "string" },
+        "privatePhoto": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "memberUids", "messageType", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Safety report containing only the reported excerpt.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "reportedUserId": { "type": "string" },
+        "reportedUserName": { "type": "string" },
+        "reason": { "type": "string" },
+        "source": { "type": "string", "enum": ["CALL", "CHAT", "PROFILE"] },
+        "reportedChatExcerpt": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "ACTIONED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reportedUserId", "reason", "source", "status", "createdAt", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Identity verification application using NID or Birth Certificate and live selfie.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "age": { "type": "integer" },
+        "docType": { "type": "string", "enum": ["NID", "BIRTH_CERT"] },
+        "docSummary": { "type": "string" },
+        "selfieCaptured": { "type": "boolean" },
+        "aiAssessment": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "age", "docType", "selfieCaptured", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawRequest": {
+      "title": "WithdrawRequest",
+      "description": "Manual payout request requiring verified account and minimum 1000 Taka.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "amountTaka": { "type": "integer" },
+        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "PAYONEER"] },
+        "accountDetail": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "MONEY_SENT", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "amountTaka", "method", "accountDetail", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseTransaction": {
+      "title": "PurchaseTransaction",
+      "description": "Coin package or subscription purchase transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "kind": { "type": "string", "enum": ["COIN", "SUBSCRIBE"] },
+        "packageName": { "type": "string" },
+        "amountTaka": { "type": "integer" },
+        "coinsAdded": { "type": "integer" },
+        "validityDays": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "GOOGLE_PLAY"] },
+        "discountApplied": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "packageName", "amountTaka", "paymentMethod", "createdAt"]
+    },
+    "GiftTransaction": {
+      "title": "GiftTransaction",
+      "description": "Gift sent during call with 40% receiver / 60% owner split.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "giftName": { "type": "string" },
+        "coinCost": { "type": "integer" },
+        "receiverTaka": { "type": "integer" },
+        "ownerTaka": { "type": "integer" },
+        "claimedByReceiver": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "receiverId", "giftName", "coinCost", "receiverTaka", "ownerTaka", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global admin-controlled pricing, maintenance mode, and notice banner.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "noticeBanner": { "type": "string" },
+        "coinPackagePrices": { "type": "array" },
+        "subscribePackagePrices": { "type": "array" },
+        "topTalkerUids": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user data scoped strictly to owner and admins."
+    },
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public profile discovery without PII."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin and moderator role assignments."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Mutual friendships and chat thread metadata."
+    },
+    "/friendships/{friendshipId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a mutual friendship thread."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User reports with isolated chat excerpts."
+    },
+    "/verifications/{verificationId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Verification requests with NID/Birth Certificate and live selfie."
+    },
+    "/withdraw_requests/{withdrawId}": {
+      "schema": { "$ref": "#/entities/WithdrawRequest" },
+      "description": "Manual withdraw requests managed by Main Admin."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/PurchaseTransaction" },
+      "description": "Coin and Subscribe purchase records."
+    },
+    "/gift_transactions/{giftTxId}": {
+      "schema": { "$ref": "#/entities/GiftTransaction" },
+      "description": "Gift transfer records with 40/60 split."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global pricing, maintenance toggle, and notice banner."
+    }
+  }
+}

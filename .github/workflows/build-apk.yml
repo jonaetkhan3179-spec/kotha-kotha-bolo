@@ -32,9 +32,15 @@ jobs:
           fi
 
       - name: Prepare debug signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > debug.keystore
+            echo "KEYSTORE_SOURCE=GitHub Secret DEBUG_KEYSTORE_BASE64" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "KEYSTORE_SOURCE=Repository debug.keystore.base64" >> "$GITHUB_ENV"
           fi
           if [ ! -s debug.keystore ]; then
             rm -f debug.keystore
@@ -42,7 +48,15 @@ jobs:
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "KEYSTORE_SOURCE=Generated Fallback Keystore (add SHA-1 to Firebase Console)" >> "$GITHUB_ENV"
           fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
+          SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
+          echo "APK_SHA1=$SHA1" >> "$GITHUB_ENV"
+          echo "APK_SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "Signing Keystore Source: $KEYSTORE_SOURCE"
+          echo "Debug Keystore SHA-1: $SHA1"
+          echo "Debug Keystore SHA-256: $SHA256"
 
       - name: Restore google-services.json if provided in GitHub Secrets
         env:
@@ -54,6 +68,12 @@ jobs:
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
             fi
+          fi
+          if [ -f app/google-services.json ]; then
+            echo "GS_STATUS=Present (Firebase config bundled)" >> "$GITHUB_ENV"
+            grep -E '"project_id"|"package_name"|"certificate_hash"' app/google-services.json || true
+          else
+            echo "GS_STATUS=MISSING (Add GOOGLE_SERVICES_JSON secret in GitHub Repo Settings)" >> "$GITHUB_ENV"
           fi
 
       - name: Set up Gradle
@@ -68,11 +88,12 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.configuration-cache=false
 
-      - name: Prepare APK for Release
+      - name: Verify Built APK Signing & Prepare Release File
         run: |
           APK_PATH="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
           test -f "$APK_PATH"
           cp "$APK_PATH" Kotha-Kotha-Bolo.apk
+          keytool -printcert -jarfile Kotha-Kotha-Bolo.apk | grep -E "SHA1:|SHA256:" || true
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -84,6 +105,12 @@ jobs:
           body: |
             Direct Android APK for **Kotha - Kotha Bolo** (18+).
             Tap **Kotha-Kotha-Bolo.apk** below to download and install on your Android phone.
+
+            **Build Signing & Config Info:**
+            - Keystore Source: `${{ env.KEYSTORE_SOURCE }}`
+            - APK SHA-1: `${{ env.APK_SHA1 }}`
+            - APK SHA-256: `${{ env.APK_SHA256 }}`
+            - `google-services.json`: `${{ env.GS_STATUS }}`
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

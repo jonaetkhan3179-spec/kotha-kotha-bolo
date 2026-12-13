@@ -45,7 +45,7 @@ export function renderAdminSettings(container, ctx) {
         </p>
         <div class="field">
           <label for="adm-panel-url">Admin Panel Website URL</label>
-          <input id="adm-panel-url" type="url" value="${escapeHtml(cfg.adminPanelUrl || window.location.href.split("#")[0])}" />
+          <input id="adm-panel-url" type="url" value="${escapeHtml(cfg.adminPanelUrl && !cfg.adminPanelUrl.includes("gen-lang-client-0470171997.web.app") ? cfg.adminPanelUrl : "https://jonaetkhan3179-spec.github.io/kotha-kotha-bolo/admin-website/")}" />
         </div>
         <button id="save-panel-url-btn" class="btn btn-primary">Save Website URL to App</button>
       </div>

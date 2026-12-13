@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,11 +29,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,12 +59,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.core.ApkShareAndUpdateHelper
 import com.example.core.AppLang
 import com.example.core.UiStrings
 import com.example.model.AppConfig
 import com.example.model.KothaConstants
 import com.example.model.UserPrivate
+import com.example.ui.theme.KothaPink
 import com.example.ui.theme.KothaPurple
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,9 +92,13 @@ fun SettingsScreen(
     ) -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenBlockList: () -> Unit,
+    onCheckUpdates: () -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sharingApk by remember { mutableStateOf(false) }
     val isMainAdmin = user.email.equals(KothaConstants.ADMIN_EMAIL, ignoreCase = true)
 
     var preferredGender by remember(user.userId) { mutableStateOf(user.preferredGender) }
@@ -105,7 +116,10 @@ fun SettingsScreen(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
 
-    val websiteUrl = appConfig.adminPanelUrl.ifBlank { BuildConfig.ADMIN_PANEL_URL }
+    val websiteUrl = appConfig.adminPanelUrl
+        .trim()
+        .takeIf { it.isNotBlank() && !it.contains("gen-lang-client-0470171997.web.app", ignoreCase = true) }
+        ?: BuildConfig.ADMIN_PANEL_URL
 
     LazyColumn(
         modifier = Modifier
@@ -300,17 +314,34 @@ fun SettingsScreen(
                     ListItem(
                         leadingContent = { Icon(Icons.Filled.Share, contentDescription = null) },
                         headlineContent = { Text(strings.shareWithFriend) },
-                        supportingContent = { Text(strings.shareAppsDesc) },
-                        modifier = Modifier.clickable {
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    strings.shareMessageFormat("https://baatkiya.app")
-                                )
+                        supportingContent = {
+                            Text(if (sharingApk) strings.preparingApkShareMsg else strings.shareAppsDesc)
+                        },
+                        trailingContent = if (sharingApk) {
+                            { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = KothaPink) }
+                        } else null,
+                        modifier = Modifier
+                            .testTag("settings_share_apk_btn")
+                            .clickable(enabled = !sharingApk) {
+                                sharingApk = true
+                                scope.launch {
+                                    ApkShareAndUpdateHelper.prepareAndShareApk(
+                                        context = context,
+                                        chooserTitle = strings.shareWithFriend
+                                    ).onFailure {
+                                        onShowMessage(strings.shareApkFailedMsg)
+                                    }
+                                    sharingApk = false
+                                }
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, strings.shareWithFriend))
-                        }
+                    )
+                    ListItem(
+                        leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
+                        headlineContent = { Text(strings.checkUpdatesLabel) },
+                        supportingContent = { Text("v${BuildConfig.VERSION_NAME}") },
+                        modifier = Modifier
+                            .testTag("settings_check_updates_btn")
+                            .clickable(onClick = onCheckUpdates)
                     )
                     ListItem(
                         leadingContent = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null) },
@@ -379,7 +410,7 @@ fun SettingsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "BaatKiya - Video Chat • v1.0 (18+)",
+                    text = "BaatKiya - Video Chat • v${BuildConfig.VERSION_NAME} (18+)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -86,9 +86,12 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          ADMIN_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+          ADMIN_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/admin-website/"
           ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain --stacktrace \
             -PADMIN_PANEL_URL="$ADMIN_URL" \
+            -PGITHUB_REPO="${{ github.repository }}" \
+            -PAPP_VERSION_CODE="${{ github.run_number }}" \
+            -PAPP_VERSION_NAME="1.0.${{ github.run_number }}" \
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.configuration-cache=false
 
@@ -110,7 +113,7 @@ jobs:
             Direct Android APK for **BaatKiya - Video Chat** (18+).
             Tap **BaatKiya-Video-Chat.apk** below to download and install on your Android phone.
 
-            **Admin Website URL:** `https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/`
+            **Admin Website URL:** `https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/admin-website/`
 
             **Build Signing & Config Info:**
             - Keystore Source: `${{ env.KEYSTORE_SOURCE }}`

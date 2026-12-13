@@ -16,16 +16,28 @@ android {
     applicationId = "com.aistudio.kothabolo.vkmrqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val appVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull()
+      ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+      ?: 1
+    val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() }
+      ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+      ?: "1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     val adminPanelUrl = (project.findProperty("ADMIN_PANEL_URL") as? String)
       ?.takeIf { it.isNotBlank() }
       ?: System.getenv("ADMIN_PANEL_URL")?.takeIf { it.isNotBlank() }
-      ?: "https://gen-lang-client-0470171997.web.app"
+      ?: "https://jonaetkhan3179-spec.github.io/kotha-kotha-bolo/admin-website/"
     buildConfigField("String", "ADMIN_PANEL_URL", "\"$adminPanelUrl\"")
+
+    val githubRepo = (project.findProperty("GITHUB_REPO") as? String)
+      ?.takeIf { it.isNotBlank() }
+      ?: System.getenv("GITHUB_REPO")?.takeIf { it.isNotBlank() }
+      ?: "jonaetkhan3179-spec/kotha-kotha-bolo"
+    buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

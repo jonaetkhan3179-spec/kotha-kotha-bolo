@@ -98,7 +98,7 @@ export const PAGES = [
   {
     id: "payment-settings",
     title: "Payment Settings",
-    subtitle: "8 methods numbers & withdraw fees",
+    subtitle: "Payment methods, Visa/Mastercard & fees",
     mainAdminOnly: true,
     render: renderPaymentSettings
   },

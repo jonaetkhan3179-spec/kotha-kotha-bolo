@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
@@ -33,6 +34,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -51,8 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -98,7 +102,8 @@ fun SubscribeScreen(
         senderNumber: String,
         onSubmitted: () -> Unit
     ) -> Unit,
-    onCancelSubscription: () -> Unit
+    onCancelSubscription: () -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     var activeCheckout by remember { mutableStateOf<CheckoutSelection?>(null) }
     val hasTopTalkerDiscount = user.isTopTalkerDiscountEligible()
@@ -382,16 +387,17 @@ fun SubscribeScreen(
         }
     }
 
-    // Checkout Bottom Sheet (8 Methods + Merchant instant vs Personal manual check)
+    // Checkout Bottom Sheet (9 Methods: Mobile/Bank + Visa & Mastercard Card Transfer)
     val checkout = activeCheckout
     if (checkout != null) {
+        val clipboardManager = LocalClipboardManager.current
         var selectedMethod by remember(checkout) { mutableStateOf(PaymentMethod.BKASH) }
         var selectedChannel by remember(checkout) { mutableStateOf("MERCHANT") }
         var trxId by remember(checkout) { mutableStateOf("") }
         var senderNumber by remember(checkout) { mutableStateOf(user.phoneNumber) }
 
         val effectiveChannel = when {
-            selectedMethod.isGooglePlay -> "GOOGLE_PLAY"
+            selectedMethod.isCardTransfer -> "CARD"
             !selectedMethod.supportsMerchant -> "PERSONAL"
             else -> selectedChannel
         }
@@ -401,6 +407,7 @@ fun SubscribeScreen(
             "PERSONAL" -> appConfig.personalNumberFor(selectedMethod)
             else -> ""
         }
+        val adminCardNumber = if (selectedMethod.isCardTransfer) appConfig.cardNumberFor(selectedMethod) else ""
 
         val packageTitle = when (checkout) {
             is CheckoutSelection.Coins -> "${checkout.pkg.coins} ${strings.coinsLabel}"
@@ -442,10 +449,11 @@ fun SubscribeScreen(
                             selected = selectedMethod == method,
                             onClick = {
                                 selectedMethod = method
-                                if (!method.supportsMerchant && !method.isGooglePlay) {
-                                    selectedChannel = "PERSONAL"
-                                } else if (method.supportsMerchant && selectedChannel !in listOf("MERCHANT", "PERSONAL")) {
-                                    selectedChannel = "MERCHANT"
+                                selectedChannel = when {
+                                    method.isCardTransfer -> "CARD"
+                                    !method.supportsMerchant -> "PERSONAL"
+                                    selectedChannel !in listOf("MERCHANT", "PERSONAL") -> "MERCHANT"
+                                    else -> selectedChannel
                                 }
                             },
                             label = { Text(strings.paymentMethodDisplay(method)) }
@@ -453,27 +461,158 @@ fun SubscribeScreen(
                     }
                 }
 
-                if (selectedMethod.isGooglePlay) {
+                if (selectedMethod.isCardTransfer) {
+                    if (adminCardNumber.isBlank()) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = strings.cardDetailsMissingMsg,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    } else {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = strings.paymentMethodDisplay(selectedMethod),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                CardDetailRow(
+                                    label = strings.cardBankNameLabel,
+                                    value = appConfig.cardBankName.ifBlank { strings.notSetLabel }
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = strings.cardNumberLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                                        )
+                                        Text(
+                                            text = adminCardNumber,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(adminCardNumber))
+                                            onShowMessage(strings.copiedMsg)
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.testTag("checkout_copy_card_number")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.ContentCopy,
+                                            contentDescription = strings.copyLabel,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(strings.copyLabel, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                CardDetailRow(
+                                    label = strings.cardHolderNameLabel,
+                                    value = appConfig.cardHolderName.ifBlank { strings.notSetLabel }
+                                )
+                                CardDetailRow(
+                                    label = strings.cardSwiftCodeLabel,
+                                    value = appConfig.cardSwiftCode.ifBlank { strings.notSetLabel }
+                                )
+                                CardDetailRow(
+                                    label = strings.amountToSendLabel,
+                                    value = "$finalPrice ${strings.takaUnit}"
+                                )
+                            }
+                        }
+                    }
+
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(strings.googlePlayPayTitle, fontWeight = FontWeight.Bold)
-                            Text(strings.googlePlayPayDesc, style = MaterialTheme.typography.bodySmall)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = strings.cardTransferInstructionTitle,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = strings.cardTransferInstructionBody,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
                         }
                     }
+
+                    OutlinedTextField(
+                        value = trxId,
+                        onValueChange = { trxId = it.take(60) },
+                        label = { Text(strings.cardTrxRefIdLabel) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("checkout_card_trxid_input")
+                    )
+                    OutlinedTextField(
+                        value = senderNumber,
+                        onValueChange = { senderNumber = it.take(40) },
+                        label = { Text(strings.cardSenderOptionalLabel) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("checkout_card_sender_input")
+                    )
                     BigPinkButton(
-                        text = strings.confirmAndPayLabel,
+                        text = strings.submitPaymentRequestLabel,
+                        enabled = adminCardNumber.isNotBlank(),
                         loading = busy,
-                        testTag = "checkout_confirm_google_play",
+                        testTag = "checkout_submit_card",
                         onClick = {
-                            when (checkout) {
-                                is CheckoutSelection.Coins -> onBuyCoinsInstant(checkout.pkg, checkout.finalPrice, selectedMethod, "GOOGLE_PLAY")
-                                is CheckoutSelection.Vip -> onBuySubscribeInstant(checkout.pkg, checkout.finalPrice, selectedMethod, "GOOGLE_PLAY")
+                            val (kind, pkgId, pkgName, coins, days) = when (checkout) {
+                                is CheckoutSelection.Coins -> FiveTuple("COIN", checkout.pkg.id, "${checkout.pkg.coins} Coins", checkout.pkg.coins, checkout.pkg.validityDays)
+                                is CheckoutSelection.Vip -> FiveTuple("SUBSCRIBE", checkout.pkg.id, "${checkout.pkg.days} Days VIP", 0, checkout.pkg.days)
                             }
-                            activeCheckout = null
+                            onSubmitPersonalPayment(
+                                kind,
+                                pkgId,
+                                pkgName,
+                                finalPrice,
+                                coins,
+                                days,
+                                selectedMethod,
+                                trxId,
+                                senderNumber
+                            ) {
+                                activeCheckout = null
+                            }
                         }
                     )
                 } else {
@@ -617,6 +756,23 @@ fun SubscribeScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun CardDetailRow(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer
+        )
     }
 }
 

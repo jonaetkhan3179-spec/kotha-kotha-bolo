@@ -195,6 +195,9 @@ class KothaViewModel(
                 if (bonusCoins > 0L) {
                     _snackbarEvents.tryEmit(strings.streakBonusFormat(bonusCoins))
                 }
+                if (user.email.equals(KothaConstants.ADMIN_EMAIL, ignoreCase = true)) {
+                    repo.ensureAdminPanelUrlUpdated(com.example.BuildConfig.ADMIN_PANEL_URL)
+                }
             }
         }
     }
@@ -791,7 +794,12 @@ class KothaViewModel(
         strings: UiStrings,
         onDone: () -> Unit = {}
     ) {
-        if (trxId.isBlank() || senderNumber.isBlank()) {
+        if (method.isCardTransfer) {
+            if (trxId.trim().length < 3) {
+                _snackbarEvents.tryEmit(strings.fillCardTrxIdError)
+                return
+            }
+        } else if (trxId.isBlank() || senderNumber.isBlank()) {
             _snackbarEvents.tryEmit(strings.fillPaymentFieldsError)
             return
         }
@@ -806,6 +814,7 @@ class KothaViewModel(
                 coinsAdded = coinsAdded,
                 validityDays = validityDays,
                 method = method,
+                paymentChannel = if (method.isCardTransfer) "CARD" else "PERSONAL",
                 trxId = trxId,
                 senderNumber = senderNumber,
                 discountApplied = user.isTopTalkerDiscountEligible()

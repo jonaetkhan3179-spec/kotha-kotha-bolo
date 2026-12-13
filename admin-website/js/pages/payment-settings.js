@@ -115,7 +115,7 @@ export function renderPaymentSettings(container, ctx) {
         </div>
 
         <div class="panel" style="margin-bottom:0">
-          <h3>Payoneer (Foreign Withdraw) & Google Play (App)</h3>
+          <h3>Payoneer (Foreign Withdraw)</h3>
           <div class="field">
             <label for="ps-payoneer-email">Payoneer Payout Email / Reference</label>
             <input id="ps-payoneer-email" type="email" placeholder="Enter Payoneer email" value="${escapeHtml(cfg.payoneerEmail || "")}" />
@@ -124,7 +124,36 @@ export function renderPaymentSettings(container, ctx) {
             <label for="ps-payoneer-fee">Payoneer Withdraw Fee % (0 - 50)</label>
             <input id="ps-payoneer-fee" type="number" step="0.5" min="0" max="50" value="${Number(cfg.payoneerFeePercent ?? 7)}" />
           </div>
-          <p class="muted small">Google Play Billing is available automatically in the app's Buy Coin / Subscribe screen with instant add.</p>
+          <p class="muted small">Withdraw requests require Main Admin approval before sending payout.</p>
+        </div>
+
+        <div class="panel" style="margin-bottom:0;grid-column:1 / -1">
+          <h3>Visa &amp; Mastercard Card Details (In-App Coin / Subscribe)</h3>
+          <p class="muted small" style="margin-bottom:10px">
+            Users see these details when paying via Visa Card Payment or Mastercard Payment and submit a TrxID / Reference ID for your approval.
+          </p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="ps-visa-card">Admin Visa Card Number (16 digit full number)</label>
+              <input id="ps-visa-card" type="text" inputmode="numeric" maxlength="23" placeholder="Enter 16-digit Visa card number" value="${escapeHtml(cfg.visaCardNumber || "")}" />
+            </div>
+            <div class="field">
+              <label for="ps-mastercard-num">Admin Mastercard Number (16 digit full number)</label>
+              <input id="ps-mastercard-num" type="text" inputmode="numeric" maxlength="23" placeholder="Enter 16-digit Mastercard number" value="${escapeHtml(cfg.mastercardNumber || "")}" />
+            </div>
+            <div class="field">
+              <label for="ps-card-holder">Admin Card Holder Name</label>
+              <input id="ps-card-holder" type="text" maxlength="80" placeholder="Enter Card Holder Name" value="${escapeHtml(cfg.cardHolderName || "")}" />
+            </div>
+            <div class="field">
+              <label for="ps-card-bank">Admin Bank Name (Example: Islami Bank)</label>
+              <input id="ps-card-bank" type="text" maxlength="80" placeholder="Islami Bank" value="${escapeHtml(cfg.cardBankName || "")}" />
+            </div>
+            <div class="field">
+              <label for="ps-card-swift">Admin SWIFT Code (Example: IBBLBDDH)</label>
+              <input id="ps-card-swift" type="text" maxlength="20" placeholder="IBBLBDDH" value="${escapeHtml(cfg.cardSwiftCode || "")}" />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -141,6 +170,16 @@ export function renderPaymentSettings(container, ctx) {
   };
 
   document.getElementById("save-payment-settings-btn").onclick = async () => {
+    const visaDigits = document.getElementById("ps-visa-card").value.replace(/\D/g, "");
+    const masterDigits = document.getElementById("ps-mastercard-num").value.replace(/\D/g, "");
+    if (visaDigits && visaDigits.length !== 16) {
+      toast("Admin Visa Card Number must be exactly 16 digits (or leave empty).");
+      return;
+    }
+    if (masterDigits && masterDigits.length !== 16) {
+      toast("Admin Mastercard Number must be exactly 16 digits (or leave empty).");
+      return;
+    }
     try {
       await setDoc(
         doc(db, "app_config", "global"),
@@ -165,11 +204,16 @@ export function renderPaymentSettings(container, ctx) {
           tapFeePercent: parseFee("ps-tap-fee", 5),
           payoneerEmail: document.getElementById("ps-payoneer-email").value.trim(),
           payoneerFeePercent: parseFee("ps-payoneer-fee", 7),
+          visaCardNumber: visaDigits,
+          mastercardNumber: masterDigits,
+          cardHolderName: document.getElementById("ps-card-holder").value.trim(),
+          cardBankName: document.getElementById("ps-card-bank").value.trim(),
+          cardSwiftCode: document.getElementById("ps-card-swift").value.trim().toUpperCase(),
           updatedAt: serverTimestamp()
         },
         { merge: true }
       );
-      toast("Payment numbers & withdraw fees synced live to app!");
+      toast("Payment numbers, Visa/Mastercard details & fees synced live to app!");
     } catch (err) {
       toast(`Error: ${err.message}`);
     }

@@ -24,7 +24,7 @@ export function renderPayments(container, ctx) {
   container.innerHTML = `
     <div class="panel">
       <h3>Pending Coin / Subscribe Requests (${pending.length})</h3>
-      <p class="muted small">Personal payment requests submit TrxID & Sender Number. Merchant & Google Play purchases auto-add immediately.</p>
+      <p class="muted small">Personal &amp; Visa/Mastercard card transfer requests submit TrxID / Reference ID for Admin approval. Merchant purchases auto-add immediately.</p>
       ${
         pending.length === 0
           ? `<p class="muted">No pending manual payment checks.</p>`
@@ -42,8 +42,8 @@ export function renderPayments(container, ctx) {
                 </div>
                 <div class="small" style="margin:8px 0">
                   Method: <strong>${escapeHtml(r.paymentMethod)} (${escapeHtml(r.paymentChannel)})</strong> •
-                  TrxID: <strong>${escapeHtml(r.trxId)}</strong> •
-                  Sender Number: <strong>${escapeHtml(r.senderNumber)}</strong>
+                  TrxID / Ref: <strong>${escapeHtml(r.trxId)}</strong> •
+                  Sender / Note: <strong>${escapeHtml(r.senderNumber || "Card Transfer")}</strong>
                 </div>
                 <div class="grid-2">
                   <input type="text" class="pay-reject-reason" placeholder="Reason if rejecting (required on reject)" />
@@ -74,7 +74,7 @@ export function renderPayments(container, ctx) {
                 <td>${fmtTaka(r.amountTaka)}</td>
                 <td>${escapeHtml(r.paymentMethod)}</td>
                 <td>${escapeHtml(r.trxId)}</td>
-                <td>${escapeHtml(r.senderNumber)}</td>
+                <td>${escapeHtml(r.senderNumber || "Card Transfer")}</td>
                 <td><span class="pill ${r.status === "APPROVED" ? "pill-ok" : "pill-danger"}">${escapeHtml(r.status)}</span></td>
               </tr>
             `
@@ -136,9 +136,9 @@ export function renderPayments(container, ctx) {
           coinsAdded: Number(req.coinsAdded || 0),
           validityDays: Number(req.validityDays || 0),
           paymentMethod: req.paymentMethod,
-          paymentChannel: "PERSONAL",
+          paymentChannel: req.paymentChannel || "PERSONAL",
           trxId: req.trxId,
-          senderNumber: req.senderNumber,
+          senderNumber: req.senderNumber || "",
           discountApplied: Boolean(req.discountApplied),
           createdAt: serverTimestamp()
         });

@@ -107,7 +107,7 @@ data class GiftItem(
 enum class PaymentMethod(
     val code: String,
     val supportsMerchant: Boolean,
-    val isGooglePlay: Boolean = false
+    val isCardTransfer: Boolean = false
 ) {
     BKASH("BKASH", supportsMerchant = true),
     NAGAD("NAGAD", supportsMerchant = true),
@@ -116,7 +116,8 @@ enum class PaymentMethod(
     MCASH("MCASH", supportsMerchant = false),
     UPAY("UPAY", supportsMerchant = false),
     TAP("TAP", supportsMerchant = false),
-    GOOGLE_PLAY("GOOGLE_PLAY", supportsMerchant = false, isGooglePlay = true)
+    VISA("VISA", supportsMerchant = false, isCardTransfer = true),
+    MASTERCARD("MASTERCARD", supportsMerchant = false, isCardTransfer = true)
 }
 
 enum class WithdrawMethod(
@@ -358,7 +359,7 @@ data class AppConfig(
     val maintenanceMode: Boolean = false,
     val maintenanceMessage: String = "",
     val noticeBanner: String = "",
-    val adminPanelUrl: String = "",
+    val adminPanelUrl: String = "https://jonaetkhan3179-spec.github.io/kotha-kotha-bolo/admin-website/",
     val coinPackagePrices: List<Long> = CoinPackage.DEFAULTS.map { it.defaultPriceTaka.toLong() },
     val subscribePackagePrices: List<Long> = SubscribePackage.DEFAULTS.map { it.defaultPriceTaka.toLong() },
     val topTalkerUids: List<String> = emptyList(),
@@ -381,6 +382,11 @@ data class AppConfig(
     val tapFeePercent: Double = 5.0,
     val payoneerEmail: String = "",
     val payoneerFeePercent: Double = 7.0,
+    val visaCardNumber: String = "",
+    val mastercardNumber: String = "",
+    val cardHolderName: String = "",
+    val cardBankName: String = "",
+    val cardSwiftCode: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun feePercentFor(method: WithdrawMethod): Double = when (method) {
@@ -409,6 +415,13 @@ data class AppConfig(
         PaymentMethod.MCASH -> mcashNumber
         PaymentMethod.UPAY -> upayNumber
         PaymentMethod.TAP -> tapNumber
-        PaymentMethod.GOOGLE_PLAY -> ""
+        PaymentMethod.VISA -> visaCardNumber
+        PaymentMethod.MASTERCARD -> mastercardNumber
+    }.trim()
+
+    fun cardNumberFor(method: PaymentMethod): String = when (method) {
+        PaymentMethod.VISA -> visaCardNumber
+        PaymentMethod.MASTERCARD -> mastercardNumber
+        else -> ""
     }.trim()
 }

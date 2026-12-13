@@ -233,10 +233,11 @@ service cloud.firestore {
              data.amountTaka is int && data.amountTaka >= 0 &&
              (!('coinsAdded' in data) || (data.coinsAdded is int && data.coinsAdded >= 0)) &&
              (!('validityDays' in data) || (data.validityDays is int && data.validityDays >= 0)) &&
-             data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP'] &&
-             data.paymentChannel == 'PERSONAL' &&
+             data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP', 'VISA', 'MASTERCARD'] &&
+             data.paymentChannel in ['PERSONAL', 'CARD'] &&
              data.trxId is string && data.trxId.size() >= 3 && data.trxId.size() <= 80 &&
-             data.senderNumber is string && data.senderNumber.size() >= 5 && data.senderNumber.size() <= 40 &&
+             data.senderNumber is string && data.senderNumber.size() <= 60 &&
+             (data.paymentChannel != 'PERSONAL' || data.senderNumber.size() >= 5) &&
              (!('discountApplied' in data) || data.discountApplied is bool) &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
              (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 300)) &&
@@ -253,10 +254,10 @@ service cloud.firestore {
              data.amountTaka is int && data.amountTaka >= 0 &&
              (!('coinsAdded' in data) || (data.coinsAdded is int && data.coinsAdded >= 0)) &&
              (!('validityDays' in data) || (data.validityDays is int && data.validityDays >= 0)) &&
-             data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP', 'GOOGLE_PLAY'] &&
+             data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP', 'VISA', 'MASTERCARD'] &&
              (!('paymentChannel' in data) || (data.paymentChannel is string && data.paymentChannel.size() <= 30)) &&
              (!('trxId' in data) || (data.trxId is string && data.trxId.size() <= 80)) &&
-             (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 40)) &&
+             (!('senderNumber' in data) || (data.senderNumber is string && data.senderNumber.size() <= 60)) &&
              (!('discountApplied' in data) || data.discountApplied is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
@@ -311,6 +312,11 @@ service cloud.firestore {
              (!('tapFeePercent' in data) || isValidFee(data.tapFeePercent)) &&
              (!('payoneerEmail' in data) || (data.payoneerEmail is string && data.payoneerEmail.size() <= 160)) &&
              (!('payoneerFeePercent' in data) || isValidFee(data.payoneerFeePercent)) &&
+             (!('visaCardNumber' in data) || (data.visaCardNumber is string && data.visaCardNumber.size() <= 40)) &&
+             (!('mastercardNumber' in data) || (data.mastercardNumber is string && data.mastercardNumber.size() <= 40)) &&
+             (!('cardHolderName' in data) || (data.cardHolderName is string && data.cardHolderName.size() <= 100)) &&
+             (!('cardBankName' in data) || (data.cardBankName is string && data.cardBankName.size() <= 100)) &&
+             (!('cardSwiftCode' in data) || (data.cardSwiftCode is string && data.cardSwiftCode.size() <= 40)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 

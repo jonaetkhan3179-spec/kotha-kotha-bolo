@@ -27,6 +27,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -219,6 +220,32 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 }
                 .handleStreamError(uid, path, OperationType.GET)
         )
+    }
+
+    suspend fun ensureAdminPanelUrlUpdated(targetUrl: String): Result<Unit> {
+        val cleanTarget = targetUrl.trim()
+        if (cleanTarget.isBlank()) return Result.success(Unit)
+        return try {
+            val docRef = db.collection("app_config").document("global")
+            val snap = docRef.get().await()
+            val existingUrl = snap.getString("adminPanelUrl").orEmpty().trim()
+            if (!snap.exists() || existingUrl.isBlank() || existingUrl.contains("gen-lang-client-0470171997.web.app", ignoreCase = true)) {
+                val payload = mutableMapOf<String, Any>(
+                    "adminPanelUrl" to cleanTarget,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (!snap.exists()) {
+                    payload["maintenanceMode"] = false
+                }
+                docRef.set(payload, SetOptions.merge()).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "app_config/global")
+            Result.failure(e)
+        }
     }
 
     fun observeUnclaimedGifts(uid: String): Flow<List<GiftTransaction>> = flow {
@@ -738,6 +765,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
         coinsAdded: Int,
         validityDays: Int,
         method: PaymentMethod,
+        paymentChannel: String = if (method.isCardTransfer) "CARD" else "PERSONAL",
         trxId: String,
         senderNumber: String,
         discountApplied: Boolean
@@ -755,7 +783,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     "coinsAdded" to coinsAdded.toLong(),
                     "validityDays" to validityDays.toLong(),
                     "paymentMethod" to method.code,
-                    "paymentChannel" to "PERSONAL",
+                    "paymentChannel" to paymentChannel,
                     "trxId" to trxId.trim().take(80),
                     "senderNumber" to senderNumber.trim().take(40),
                     "discountApplied" to discountApplied,

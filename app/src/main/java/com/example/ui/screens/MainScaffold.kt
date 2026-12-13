@@ -87,7 +87,8 @@ fun MainAppContent(
     firebaseUser: FirebaseUser,
     viewModel: KothaViewModel,
     currentLang: AppLang,
-    onLanguageChange: (AppLang) -> Unit
+    onLanguageChange: (AppLang) -> Unit,
+    onCheckUpdates: (showNoUpdateMessage: (String) -> Unit) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -662,7 +663,8 @@ fun MainAppContent(
                                                                             onDone = onDone
                                                                         )
                                                                     },
-                                                                    onCancelSubscription = { viewModel.cancelSubscription(strings) }
+                                                                    onCancelSubscription = { viewModel.cancelSubscription(strings) },
+                                                                    onShowMessage = { msg -> viewModel.showMessage(msg) }
                                                                 )
                                                             }
 
@@ -694,6 +696,13 @@ fun MainAppContent(
                                                                     },
                                                                     onOpenEditProfile = { subScreen = SubScreen.EditProfile },
                                                                     onOpenBlockList = { subScreen = SubScreen.BlockList },
+                                                                    onCheckUpdates = {
+                                                                        viewModel.showMessage(strings.checkingUpdatesMsg)
+                                                                        onCheckUpdates { noUpdateMsg ->
+                                                                            viewModel.showMessage(noUpdateMsg)
+                                                                        }
+                                                                    },
+                                                                    onShowMessage = { msg -> viewModel.showMessage(msg) },
                                                                     onLogout = { signOut(credentialManager, scope) }
                                                                 )
                                                             }

@@ -4,6 +4,8 @@ import {
   onAuthStateChanged,
   collection,
   doc,
+  setDoc,
+  serverTimestamp,
   onSnapshot
 } from "./firebase-init.js";
 import { renderAuthGate, logoutAdminSession, isDeviceTrusted, getOrCreateDeviceId } from "./auth-otp.js";
@@ -39,7 +41,7 @@ const state = {
       maintenanceMode: false,
       maintenanceMessage: "",
       noticeBanner: "",
-      adminPanelUrl: window.location.href.split("#")[0],
+      adminPanelUrl: "https://jonaetkhan3179-spec.github.io/kotha-kotha-bolo/admin-website/",
       coinPackagePrices: [80, 100, 200, 350, 500, 1000],
       subscribePackagePrices: [500, 1000, 2000, 3000],
       topTalkerUids: []
@@ -124,6 +126,21 @@ function startLiveFirestoreSync() {
     onSnapshot(doc(db, "app_config", "global"), (snap) => {
       if (snap.exists()) {
         state.data.appConfig = { id: snap.id, ...snap.data() };
+        const curUrl = (state.data.appConfig.adminPanelUrl || "").trim();
+        if (
+          state.isMainAdmin &&
+          (!curUrl || curUrl.includes("gen-lang-client-0470171997.web.app"))
+        ) {
+          setDoc(
+            doc(db, "app_config", "global"),
+            {
+              maintenanceMode: Boolean(state.data.appConfig.maintenanceMode),
+              adminPanelUrl: "https://jonaetkhan3179-spec.github.io/kotha-kotha-bolo/admin-website/",
+              updatedAt: serverTimestamp()
+            },
+            { merge: true }
+          ).catch(() => {});
+        }
         renderCurrentPage();
       }
     })

@@ -81,7 +81,8 @@ interface UiStrings {
     val autoTranslationDesc: String
     val shareWithFriend: String
     val shareAppsDesc: String
-    val shareMessageFormat: (String) -> String
+    val preparingApkShareMsg: String
+    val shareApkFailedMsg: String
     val editProfile: String
     val blockList: String
     val blockListDesc: String
@@ -139,8 +140,19 @@ interface UiStrings {
     val paymentNumberMissingMsg: String
     val trxIdLabel: String
     val senderNumberLabel: String
-    val googlePlayPayTitle: String
-    val googlePlayPayDesc: String
+    val cardBankNameLabel: String
+    val cardNumberLabel: String
+    val cardHolderNameLabel: String
+    val cardSwiftCodeLabel: String
+    val amountToSendLabel: String
+    val copyLabel: String
+    val copiedMsg: String
+    val cardTransferInstructionTitle: String
+    val cardTransferInstructionBody: String
+    val cardTrxRefIdLabel: String
+    val cardSenderOptionalLabel: String
+    val fillCardTrxIdError: String
+    val cardDetailsMissingMsg: String
     val confirmAndPayLabel: String
     val submitPaymentRequestLabel: String
     val fillPaymentFieldsError: String
@@ -262,6 +274,16 @@ interface UiStrings {
     val addedFriendFormat: (String) -> String
     val streakBonusFormat: (Long) -> String
     val actionFailedMsg: String
+    val checkUpdatesLabel: String
+    val checkingUpdatesMsg: String
+    val alreadyLatestVersionMsg: String
+    val updateAvailableTitle: String
+    val updateAvailableBodyFormat: (String, String) -> String
+    val updateNowLabel: String
+    val updateLaterLabel: String
+    val downloadingUpdateMsg: String
+    val allowInstallUnknownAppsMsg: String
+    val updateDownloadFailedMsg: String
     val appLang: AppLang
 
     fun languageDisplayName(code: String): String = when (code) {
@@ -310,7 +332,8 @@ interface UiStrings {
         PaymentMethod.MCASH -> if (appLang == AppLang.BN) "এমক্যাশ" else "mCash"
         PaymentMethod.UPAY -> if (appLang == AppLang.BN) "উপায়" else "Upay"
         PaymentMethod.TAP -> if (appLang == AppLang.BN) "ট্যাপ" else "Tap"
-        PaymentMethod.GOOGLE_PLAY -> if (appLang == AppLang.BN) "গুগল প্লে পেমেন্ট" else "Google Play Payment"
+        PaymentMethod.VISA -> if (appLang == AppLang.BN) "ভিসা কার্ড পেমেন্ট" else "Visa Card Payment"
+        PaymentMethod.MASTERCARD -> if (appLang == AppLang.BN) "মাস্টারকার্ড পেমেন্ট" else "Mastercard Payment"
     }
 
     fun withdrawMethodDisplay(method: WithdrawMethod): String = when (method) {
@@ -338,7 +361,8 @@ interface UiStrings {
         "UPAY" -> if (appLang == AppLang.BN) "উপায়" else "Upay"
         "TAP" -> if (appLang == AppLang.BN) "ট্যাপ" else "Tap"
         "PAYONEER" -> if (appLang == AppLang.BN) "পেওনিয়ার" else "Payoneer"
-        "GOOGLE_PLAY" -> if (appLang == AppLang.BN) "গুগল প্লে" else "Google Play"
+        "VISA" -> if (appLang == AppLang.BN) "ভিসা কার্ড" else "Visa Card"
+        "MASTERCARD" -> if (appLang == AppLang.BN) "মাস্টারকার্ড" else "Mastercard"
         else -> code
     }
 

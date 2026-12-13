@@ -72,10 +72,9 @@ internal object EnglishUiStrings : UiStrings {
     override val autoTranslation = "Auto Translation"
     override val autoTranslationDesc = "Show translated message above original"
     override val shareWithFriend = "Share with Friend"
-    override val shareAppsDesc = "WhatsApp / Facebook / Messenger"
-    override val shareMessageFormat: (String) -> String = { url ->
-        "Talk to new friends in your language on BaatKiya - Video Chat! $url"
-    }
+    override val shareAppsDesc = "WhatsApp / Messenger / Telegram (APK)"
+    override val preparingApkShareMsg = "Preparing app APK to share..."
+    override val shareApkFailedMsg = "Could not prepare app APK for sharing"
     override val editProfile = "Edit Profile"
     override val blockList = "Block List"
     override val blockListDesc = "View blocked people and unblock them"
@@ -140,8 +139,20 @@ internal object EnglishUiStrings : UiStrings {
     override val paymentNumberMissingMsg = "This payment number is not set by Admin yet. Please choose another method or contact support."
     override val trxIdLabel = "Transaction ID (TrxID) *"
     override val senderNumberLabel = "Sender Number *"
-    override val googlePlayPayTitle = "Google Play / Card Payment"
-    override val googlePlayPayDesc = "Instant confirmation via Google Play Billing. Coins or VIP added immediately."
+    override val cardBankNameLabel = "Bank Name"
+    override val cardNumberLabel = "Admin Card Number (16 Digits)"
+    override val cardHolderNameLabel = "Card Holder Name"
+    override val cardSwiftCodeLabel = "SWIFT Code"
+    override val amountToSendLabel = "Amount to Send"
+    override val copyLabel = "Copy"
+    override val copiedMsg = "Card number copied"
+    override val cardTransferInstructionTitle = "Payment Instructions"
+    override val cardTransferInstructionBody =
+        "Send money via Wise / Remitly / Western Union / Xoom using Send to Card option. Use Visa Direct for Visa Card and Mastercard Send for Mastercard."
+    override val cardTrxRefIdLabel = "TrxID / Reference ID *"
+    override val cardSenderOptionalLabel = "Sender Name / Phone (Optional)"
+    override val fillCardTrxIdError = "Please enter TrxID / Reference ID"
+    override val cardDetailsMissingMsg = "Admin has not configured Visa / Mastercard details yet. Please check back or pick another method."
     override val confirmAndPayLabel = "Confirm & Pay"
     override val submitPaymentRequestLabel = "Submit Payment Request"
     override val fillPaymentFieldsError = "Please enter both TrxID and Sender Number"
@@ -267,5 +278,17 @@ internal object EnglishUiStrings : UiStrings {
     override val addedFriendFormat: (String) -> String = { name -> "Added $name as Friend" }
     override val streakBonusFormat: (Long) -> String = { coins -> "Streak Bonus! +$coins Coins added!" }
     override val actionFailedMsg = "Request failed. Please try again."
+    override val checkUpdatesLabel = "Check for Updates"
+    override val checkingUpdatesMsg = "Checking GitHub Releases..."
+    override val alreadyLatestVersionMsg = "You already have the latest version"
+    override val updateAvailableTitle = "New Update Available"
+    override val updateAvailableBodyFormat: (String, String) -> String = { latestVer, currentVer ->
+        "A newer version ($latestVer) is ready. You are using v$currentVer. Your login and saved data will remain safe."
+    }
+    override val updateNowLabel = "Update Now"
+    override val updateLaterLabel = "Later"
+    override val downloadingUpdateMsg = "Downloading update APK..."
+    override val allowInstallUnknownAppsMsg = "Please allow \"Install unknown apps\" for BaatKiya so the update can install."
+    override val updateDownloadFailedMsg = "Could not download the update APK. Please try again."
     override val appLang = AppLang.EN
 }

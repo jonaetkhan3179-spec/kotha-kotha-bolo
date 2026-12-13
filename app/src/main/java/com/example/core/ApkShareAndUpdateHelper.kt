@@ -1,0 +1,282 @@
+package com.example.core
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import com.example.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val releaseName: String,
+    val downloadUrl: String,
+    val htmlUrl: String,
+    val releaseNotes: String,
+    val assetSizeBytes: Long
+)
+
+object UpdateVersionComparator {
+    fun parseVersionTuple(versionStr: String, fallbackCode: Int? = null): List<Int> {
+        val nums = Regex("\\d+")
+            .findAll(versionStr)
+            .mapNotNull { it.value.toIntOrNull() }
+            .toList()
+        return when {
+            nums.isEmpty() && fallbackCode != null -> listOf(1, 0, fallbackCode)
+            nums.size == 2 && fallbackCode != null -> listOf(nums[0], nums[1], fallbackCode)
+            nums.size >= 3 -> nums.take(3)
+            nums.size == 2 -> listOf(nums[0], nums[1], 0)
+            nums.size == 1 -> listOf(1, 0, nums[0])
+            else -> listOf(0, 0, 0)
+        }
+    }
+
+    fun isRemoteNewer(
+        remoteTag: String,
+        remoteName: String,
+        localVersionCode: Int,
+        localVersionName: String
+    ): Boolean {
+        val remoteSource = if (Regex("\\d+").containsMatchIn(remoteTag)) remoteTag else remoteName
+        val remoteTuple = parseVersionTuple(remoteSource)
+        val localTuple = parseVersionTuple(localVersionName, fallbackCode = localVersionCode)
+        for (i in 0 until 3) {
+            val r = remoteTuple.getOrElse(i) { 0 }
+            val l = localTuple.getOrElse(i) { 0 }
+            if (r != l) return r > l
+        }
+        return false
+    }
+}
+
+object ApkShareAndUpdateHelper {
+
+    const val SHARE_TEXT = "BaatKiya App Download Kore Chatting Shuru Koro!"
+    private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
+
+    suspend fun prepareAndShareApk(
+        context: Context,
+        chooserTitle: String
+    ): Result<Unit> = runCatching {
+        val apkUri = withContext(Dispatchers.IO) {
+            val sourcePath = context.applicationInfo.sourceDir
+                ?: error("APK source path unavailable")
+            val sourceFile = File(sourcePath)
+            if (!sourceFile.exists() || !sourceFile.canRead()) {
+                error("Cannot read installed APK")
+            }
+            val shareDir = File(context.cacheDir, "shared_apk").apply { mkdirs() }
+            val tempApk = File(shareDir, "BaatKiya-Video-Chat.apk.tmp")
+            val destApk = File(shareDir, "BaatKiya-Video-Chat.apk")
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(tempApk).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            if (destApk.exists()) destApk.delete()
+            if (!tempApk.renameTo(destApk)) {
+                tempApk.copyTo(destApk, overwrite = true)
+                tempApk.delete()
+            }
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                destApk
+            )
+        }
+
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = APK_MIME_TYPE
+            putExtra(Intent.EXTRA_STREAM, apkUri)
+            putExtra(Intent.EXTRA_TEXT, SHARE_TEXT)
+            putExtra(Intent.EXTRA_SUBJECT, "BaatKiya - Video Chat")
+            clipData = ClipData.newRawUri("BaatKiya APK", apkUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
+    suspend fun checkLatestGitHubRelease(
+        githubRepo: String = BuildConfig.GITHUB_REPO,
+        localVersionCode: Int = BuildConfig.VERSION_CODE,
+        localVersionName: String = BuildConfig.VERSION_NAME
+    ): AppReleaseInfo? = withContext(Dispatchers.IO) {
+        val apiUrl = "https://api.github.com/repos/$githubRepo/releases/latest"
+        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("User-Agent", "BaatKiya-Android/$localVersionName")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@withContext null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(body)
+            if (json.optBoolean("draft", false)) return@withContext null
+
+            val tagName = json.optString("tag_name", "")
+            val releaseName = json.optString("name", tagName)
+            val htmlUrl = json.optString("html_url", "https://github.com/$githubRepo/releases/latest")
+            val releaseNotes = json.optString("body", "")
+
+            if (!UpdateVersionComparator.isRemoteNewer(
+                    remoteTag = tagName,
+                    remoteName = releaseName,
+                    localVersionCode = localVersionCode,
+                    localVersionName = localVersionName
+                )
+            ) {
+                return@withContext null
+            }
+
+            val assets = json.optJSONArray("assets")
+            var apkUrl = ""
+            var apkSize = 0L
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name", "")
+                    if (name.endsWith(".apk", ignoreCase = true)) {
+                        apkUrl = asset.optString("browser_download_url", "")
+                        apkSize = asset.optLong("size", 0L)
+                        break
+                    }
+                }
+            }
+            if (apkUrl.isBlank()) return@withContext null
+
+            AppReleaseInfo(
+                tagName = tagName,
+                releaseName = releaseName,
+                downloadUrl = apkUrl,
+                htmlUrl = htmlUrl,
+                releaseNotes = releaseNotes,
+                assetSizeBytes = apkSize
+            )
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    suspend fun downloadUpdateApk(
+        context: Context,
+        downloadUrl: String,
+        expectedSizeBytes: Long,
+        onProgress: (Float?) -> Unit
+    ): Result<File> = runCatching {
+        withContext(Dispatchers.IO) {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val tempFile = File(updatesDir, "BaatKiya-Update.apk.tmp")
+            val destFile = File(updatesDir, "BaatKiya-Update.apk")
+
+            var currentUrl = downloadUrl
+            var redirects = 0
+            var connection: HttpURLConnection
+            while (true) {
+                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "BaatKiya-Android/${BuildConfig.VERSION_NAME}")
+                }
+                val code = connection.responseCode
+                if (code in 301..308 && redirects < 6) {
+                    val location = connection.getHeaderField("Location")
+                    connection.disconnect()
+                    if (location.isNullOrBlank()) error("Invalid redirect from release server")
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    redirects++
+                } else {
+                    break
+                }
+            }
+
+            try {
+                if (connection.responseCode !in 200..299) {
+                    error("Download failed (HTTP ${connection.responseCode})")
+                }
+                val totalBytes = connection.contentLengthLong.takeIf { it > 0 } ?: expectedSizeBytes
+                BufferedInputStream(connection.inputStream).use { input ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (totalBytes > 0) {
+                                onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
+                            } else {
+                                onProgress(null)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
+                }
+                destFile
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    fun needsInstallUnknownSourcesPermission(context: Context): Boolean {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+    }
+
+    fun createUnknownSourcesSettingsIntent(context: Context): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            )
+        } else {
+            Intent(Settings.ACTION_SECURITY_SETTINGS)
+        }
+    }
+
+    fun launchApkInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, APK_MIME_TYPE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(installIntent)
+    }
+}

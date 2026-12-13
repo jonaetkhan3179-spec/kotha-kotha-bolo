@@ -34,10 +34,17 @@ jobs:
         with:
           enablement: true
 
+      - name: Stage Admin Website for root and /admin-website/
+        run: |
+          rm -rf _site
+          mkdir -p _site/admin-website
+          cp -r admin-website/. _site/
+          cp -r admin-website/. _site/admin-website/
+
       - name: Upload Admin Website artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "admin-website"
+          path: "_site"
 
       - name: Deploy to GitHub Pages
         id: deployment

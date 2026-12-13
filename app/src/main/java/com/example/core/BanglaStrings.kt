@@ -72,10 +72,9 @@ internal object BanglaUiStrings : UiStrings {
     override val autoTranslation = "অটো ট্রান্সলেশন"
     override val autoTranslationDesc = "মূল লেখার উপরে অনুবাদ দেখাবে"
     override val shareWithFriend = "বন্ধুর সাথে শেয়ার করুন"
-    override val shareAppsDesc = "হোয়াটসঅ্যাপ / ফেসবুক / মেসেঞ্জার"
-    override val shareMessageFormat: (String) -> String = { url ->
-        "আপনার ভাষায় নতুন বন্ধুদের সাথে কথা বলুন BaatKiya - Video Chat অ্যাপে! $url"
-    }
+    override val shareAppsDesc = "হোয়াটসঅ্যাপ / মেসেঞ্জার / টেলিগ্রাম (APK)"
+    override val preparingApkShareMsg = "শেয়ার করার জন্য অ্যাপ APK প্রস্তুত হচ্ছে..."
+    override val shareApkFailedMsg = "অ্যাপ APK শেয়ার করার জন্য প্রস্তুত করা যায়নি"
     override val editProfile = "প্রোফাইল এডিট"
     override val blockList = "ব্লক লিস্ট"
     override val blockListDesc = "ব্লক করা ব্যক্তিদের দেখুন এবং আনব্লক করুন"
@@ -140,8 +139,20 @@ internal object BanglaUiStrings : UiStrings {
     override val paymentNumberMissingMsg = "অ্যাডমিন এখনো এই পেমেন্ট নম্বর সেট করেননি। অনুগ্রহ করে অন্য মাধ্যম বেছে নিন।"
     override val trxIdLabel = "ট্রানজেকশন আইডি (TrxID) *"
     override val senderNumberLabel = "প্রেরকের নম্বর *"
-    override val googlePlayPayTitle = "গুগল প্লে / কার্ড পেমেন্ট"
-    override val googlePlayPayDesc = "গুগল প্লে বিলিং দিয়ে তাৎক্ষণিক পেমেন্ট। কয়েন বা সাবস্ক্রিপশন সাথে সাথে যোগ হবে।"
+    override val cardBankNameLabel = "ব্যাংকের নাম"
+    override val cardNumberLabel = "অ্যাডমিন কার্ড নম্বর (১৬ সংখ্যা)"
+    override val cardHolderNameLabel = "কার্ড হোল্ডারের নাম"
+    override val cardSwiftCodeLabel = "SWIFT কোড"
+    override val amountToSendLabel = "পাঠানোর পরিমাণ"
+    override val copyLabel = "কপি"
+    override val copiedMsg = "কার্ড নম্বর কপি হয়েছে"
+    override val cardTransferInstructionTitle = "টাকা পাঠানোর নিয়ম"
+    override val cardTransferInstructionBody =
+        "Wise / Remitly / Western Union / Xoom ব্যবহার করে Send to Card অপশন থেকে টাকা পাঠান। Visa কার্ডের জন্য Visa Direct এবং Mastercard-এর জন্য Mastercard Send ব্যবহার করুন।"
+    override val cardTrxRefIdLabel = "ট্রানজেকশন / রেফারেন্স আইডি *"
+    override val cardSenderOptionalLabel = "প্রেরকের নাম বা ফোন (ঐচ্ছিক)"
+    override val fillCardTrxIdError = "অনুগ্রহ করে TrxID / Reference ID লিখুন"
+    override val cardDetailsMissingMsg = "অ্যাডমিন এখনো ভিসা বা মাস্টারকার্ড তথ্য সেট করেননি। অনুগ্রহ করে অন্য মাধ্যম বেছে নিন।"
     override val confirmAndPayLabel = "নিশ্চিত ও পেমেন্ট করুন"
     override val submitPaymentRequestLabel = "পেমেন্ট অনুরোধ পাঠান"
     override val fillPaymentFieldsError = "অনুগ্রহ করে ট্রানজেকশন আইডি এবং প্রেরকের নম্বর উভয়ই লিখুন"
@@ -267,5 +278,17 @@ internal object BanglaUiStrings : UiStrings {
     override val addedFriendFormat: (String) -> String = { name -> "$name-কে বন্ধু হিসেবে যোগ করা হয়েছে" }
     override val streakBonusFormat: (Long) -> String = { coins -> "স্ট্রিক বোনাস! +$coins কয়েন যোগ হয়েছে!" }
     override val actionFailedMsg = "অনুরোধ ব্যর্থ হয়েছে। আবার চেষ্টা করুন।"
+    override val checkUpdatesLabel = "আপডেট চেক করুন"
+    override val checkingUpdatesMsg = "নতুন ভার্সন খোঁজা হচ্ছে..."
+    override val alreadyLatestVersionMsg = "আপনি সর্বশেষ ভার্সন ব্যবহার করছেন"
+    override val updateAvailableTitle = "নতুন আপডেট পাওয়া গেছে"
+    override val updateAvailableBodyFormat: (String, String) -> String = { latestVer, currentVer ->
+        "নতুন ভার্সন ($latestVer) প্রস্তুত। বর্তমান ভার্সন v$currentVer। আপনার লগইন ও পুরনো কোনো ডাটা ডিলিট হবে না।"
+    }
+    override val updateNowLabel = "এখনই আপডেট করুন"
+    override val updateLaterLabel = "পরে"
+    override val downloadingUpdateMsg = "নতুন APK ডাউনলোড হচ্ছে..."
+    override val allowInstallUnknownAppsMsg = "আপডেট ইনস্টল করতে BaatKiya-এর জন্য \"অজানা অ্যাপ ইনস্টল\" অনুমতি দিন।"
+    override val updateDownloadFailedMsg = "আপডেট APK ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।"
     override val appLang = AppLang.BN
 }

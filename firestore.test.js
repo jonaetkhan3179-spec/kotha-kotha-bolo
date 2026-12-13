@@ -756,3 +756,131 @@ test("End-to-end integration: Verify Reject+Re-submit, Coin/VIP approval, Withdr
   assert.equal(isDeviceTrusted(sampleAdminDoc, "phone_a", t0 + THIRTY_DAYS_MS + 1), false);
 });
 
+test("Visa & Mastercard payment requests require approval, reject GOOGLE_PLAY, and support Admin card settings", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("admins").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      email: "jonaetkhan3179@gmail.com",
+      role: "MAIN_ADMIN",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const mainAdminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+  // Admin can save Visa/Mastercard details in app_config/global
+  await assertSucceeds(
+    mainAdminDb.collection("app_config").doc("global").set({
+      maintenanceMode: false,
+      visaCardNumber: "4111222233334444",
+      mastercardNumber: "5500111122223333",
+      cardHolderName: "Jonaet Khan",
+      cardBankName: "Islami Bank",
+      cardSwiftCode: "IBBLBDDH",
+      updatedAt: now,
+    })
+  );
+
+  // Removed GOOGLE_PLAY payment method fails rules
+  await assertFails(
+    aliceDb.collection("payment_requests").doc("pay_gp_old").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      kind: "COIN",
+      packageId: "coin_80",
+      packageName: "100 Coins",
+      amountTaka: 80,
+      coinsAdded: 100,
+      validityDays: 7,
+      paymentMethod: "GOOGLE_PLAY",
+      paymentChannel: "CARD",
+      trxId: "GP12345",
+      senderNumber: "",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Visa CARD payment request with TrxID & optional empty senderNumber succeeds
+  await assertSucceeds(
+    aliceDb.collection("payment_requests").doc("pay_visa_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      kind: "COIN",
+      packageId: "coin_80",
+      packageName: "100 Coins",
+      amountTaka: 80,
+      coinsAdded: 100,
+      validityDays: 7,
+      paymentMethod: "VISA",
+      paymentChannel: "CARD",
+      trxId: "WISE-REF-998811",
+      senderNumber: "",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Mastercard CARD payment request succeeds and can be approved by Main Admin into transactions
+  await assertSucceeds(
+    aliceDb.collection("payment_requests").doc("pay_mc_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      kind: "SUBSCRIBE",
+      packageId: "sub_7",
+      packageName: "7 Days VIP",
+      amountTaka: 1000,
+      coinsAdded: 0,
+      validityDays: 7,
+      paymentMethod: "MASTERCARD",
+      paymentChannel: "CARD",
+      trxId: "REMITLY-REF-5544",
+      senderNumber: "Alice Akter",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  await assertSucceeds(
+    mainAdminDb.collection("payment_requests").doc("pay_mc_1").update({
+      status: "APPROVED",
+      reviewedBy: ADMIN_UID,
+      rejectReason: "",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("transactions").doc("tx_mc_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      kind: "SUBSCRIBE",
+      packageName: "7 Days VIP",
+      amountTaka: 1000,
+      coinsAdded: 0,
+      validityDays: 7,
+      paymentMethod: "MASTERCARD",
+      paymentChannel: "CARD",
+      trxId: "REMITLY-REF-5544",
+      senderNumber: "Alice Akter",
+      discountApplied: false,
+      createdAt: new Date(Date.now() - 400),
+    })
+  );
+});
+

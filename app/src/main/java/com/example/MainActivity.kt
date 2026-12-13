@@ -21,13 +21,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.ApkShareAndUpdateHelper
 import com.example.core.AppLang
+import com.example.core.AppReleaseInfo
 import com.example.core.LanguagePreferences
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
 import com.example.core.stringsFor
 import com.example.data.AiRepository
 import com.example.data.KothaRepository
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.MainAppContent
 import com.example.ui.screens.OpeningScreen
 import com.example.ui.theme.KothaPink
@@ -60,6 +63,17 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             val credentialManager = remember(this) { CredentialManager.create(this) }
             var checkingAutoSignIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
+            var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+            val activeStrings = remember(currentLang) { stringsFor(currentLang) }
+
+            LaunchedEffect(Unit) {
+                runCatching { ApkShareAndUpdateHelper.checkLatestGitHubRelease() }
+                    .onSuccess { release ->
+                        if (release != null) {
+                            availableRelease = release
+                        }
+                    }
+            }
 
             LaunchedEffect(currentUser) {
                 if (currentUser == null) {
@@ -76,7 +90,6 @@ class MainActivity : ComponentActivity() {
             }
 
             if (currentUser == null) {
-                val strings = remember(currentLang) { stringsFor(currentLang) }
                 KothaTheme(darkTheme = false) {
                     if (checkingAutoSignIn) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -84,12 +97,19 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         OpeningScreen(
-                            strings = strings,
+                            strings = activeStrings,
                             currentLang = currentLang,
                             onSelectLanguage = { lang ->
                                 scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
                             },
                             onAuthSuccess = {}
+                        )
+                    }
+                    availableRelease?.let { release ->
+                        UpdateAvailableDialog(
+                            release = release,
+                            strings = activeStrings,
+                            onDismiss = { availableRelease = null }
                         )
                     }
                 }
@@ -119,8 +139,29 @@ class MainActivity : ComponentActivity() {
                         currentLang = currentLang,
                         onLanguageChange = { lang ->
                             scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
+                        },
+                        onCheckUpdates = { onNoUpdate ->
+                            scope.launch {
+                                val found = runCatching {
+                                    ApkShareAndUpdateHelper.checkLatestGitHubRelease()
+                                }.getOrNull()
+                                if (found != null) {
+                                    availableRelease = found
+                                } else {
+                                    onNoUpdate(activeStrings.alreadyLatestVersionMsg)
+                                }
+                            }
                         }
                     )
+                }
+                availableRelease?.let { release ->
+                    KothaTheme(darkTheme = false) {
+                        UpdateAvailableDialog(
+                            release = release,
+                            strings = activeStrings,
+                            onDismiss = { availableRelease = null }
+                        )
+                    }
                 }
             }
         }

@@ -41,6 +41,7 @@
         "subscriptionCancelled": { "type": "boolean" },
         "verified": { "type": "boolean" },
         "verificationStatus": { "type": "string", "enum": ["NONE", "PENDING", "APPROVED", "REJECTED"] },
+        "verificationRejectReason": { "type": "string" },
         "topTalker": { "type": "boolean" },
         "withdrawBalanceTaka": { "type": "integer" },
         "lockedWithdrawBalanceTaka": { "type": "integer" },
@@ -88,13 +89,16 @@
     },
     "AdminRole": {
       "title": "AdminRole",
-      "description": "Admin and Moderator authorization record.",
+      "description": "Admin and Moderator authorization, OTP phone, password hash, and 30-day trusted devices.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "email": { "type": "string" },
         "role": { "type": "string", "enum": ["MAIN_ADMIN", "MODERATOR"] },
         "adminPhone": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "smsWebhookUrl": { "type": "string" },
+        "trustedDevices": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -142,6 +146,20 @@
       },
       "required": ["senderId", "memberUids", "messageType", "createdAt"]
     },
+    "BlockedLink": {
+      "title": "BlockedLink",
+      "description": "Bidirectional user block record enforcing no calls, messages, or random matches.",
+      "type": "object",
+      "properties": {
+        "blockerId": { "type": "string" },
+        "blockedId": { "type": "string" },
+        "blockedName": { "type": "string" },
+        "blockedAvatar": { "type": "string" },
+        "blockedCountry": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["blockerId", "blockedId", "createdAt"]
+    },
     "Report": {
       "title": "Report",
       "description": "Safety report containing only the reported excerpt.",
@@ -161,32 +179,41 @@
     },
     "VerificationRequest": {
       "title": "VerificationRequest",
-      "description": "Identity verification application using NID or Birth Certificate and live selfie.",
+      "description": "Private identity verification with NID/Birth Certificate, 2 mandatory fields, and live selfie; images wiped on review.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "userName": { "type": "string" },
+        "profileAvatar": { "type": "string" },
         "age": { "type": "integer" },
         "docType": { "type": "string", "enum": ["NID", "BIRTH_CERT"] },
+        "docFullName": { "type": "string" },
+        "nidLast4": { "type": "string" },
         "docSummary": { "type": "string" },
+        "docPhotoBase64": { "type": "string" },
+        "selfiePhotoBase64": { "type": "string" },
         "selfieCaptured": { "type": "boolean" },
         "aiAssessment": { "type": "string" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rejectReason": { "type": "string" },
         "reviewedBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "userName", "age", "docType", "selfieCaptured", "status", "createdAt", "updatedAt"]
+      "required": ["userId", "userName", "age", "docType", "docFullName", "nidLast4", "selfieCaptured", "status", "createdAt", "updatedAt"]
     },
     "WithdrawRequest": {
       "title": "WithdrawRequest",
-      "description": "Manual payout request requiring verified account and minimum 1000 Taka.",
+      "description": "Manual payout request requiring verified account, minimum 1000 Taka, and live method fee.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "userName": { "type": "string" },
         "amountTaka": { "type": "integer" },
-        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "PAYONEER"] },
+        "feePercent": { "type": "number" },
+        "feeTaka": { "type": "integer" },
+        "netAmountTaka": { "type": "integer" },
+        "method": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "BANK", "MCASH", "UPAY", "TAP", "PAYONEER"] },
         "accountDetail": { "type": "string" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "MONEY_SENT", "REJECTED"] },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -194,9 +221,35 @@
       },
       "required": ["userId", "userName", "amountTaka", "method", "accountDetail", "status", "createdAt", "updatedAt"]
     },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Manual Personal payment request with TrxID and Sender Number for Coin or Subscribe packages.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "kind": { "type": "string", "enum": ["COIN", "SUBSCRIBE"] },
+        "packageId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "amountTaka": { "type": "integer" },
+        "coinsAdded": { "type": "integer" },
+        "validityDays": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "BANK", "MCASH", "UPAY", "TAP"] },
+        "paymentChannel": { "type": "string", "enum": ["PERSONAL"] },
+        "trxId": { "type": "string" },
+        "senderNumber": { "type": "string" },
+        "discountApplied": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "rejectReason": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "packageName", "amountTaka", "paymentMethod", "trxId", "senderNumber", "status", "createdAt", "updatedAt"]
+    },
     "PurchaseTransaction": {
       "title": "PurchaseTransaction",
-      "description": "Coin package or subscription purchase transaction.",
+      "description": "Completed Coin package or subscription purchase transaction.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -206,7 +259,10 @@
         "amountTaka": { "type": "integer" },
         "coinsAdded": { "type": "integer" },
         "validityDays": { "type": "integer" },
-        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "GOOGLE_PLAY"] },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "BANK", "MCASH", "UPAY", "TAP", "GOOGLE_PLAY"] },
+        "paymentChannel": { "type": "string" },
+        "trxId": { "type": "string" },
+        "senderNumber": { "type": "string" },
         "discountApplied": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -230,17 +286,52 @@
       },
       "required": ["senderId", "receiverId", "giftName", "coinCost", "receiverTaka", "ownerTaka", "createdAt"]
     },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app notification sent by Admin/Moderator for verification, payments, and withdrawals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "reason": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "message", "read", "createdAt"]
+    },
     "AppConfig": {
       "title": "AppConfig",
-      "description": "Global admin-controlled pricing, maintenance mode, and notice banner.",
+      "description": "Global admin-controlled pricing, payment settings, maintenance mode, and notice banner.",
       "type": "object",
       "properties": {
         "maintenanceMode": { "type": "boolean" },
         "maintenanceMessage": { "type": "string" },
         "noticeBanner": { "type": "string" },
+        "adminPanelUrl": { "type": "string" },
         "coinPackagePrices": { "type": "array" },
         "subscribePackagePrices": { "type": "array" },
         "topTalkerUids": { "type": "array" },
+        "bkashMerchant": { "type": "string" },
+        "bkashPersonal": { "type": "string" },
+        "bkashFeePercent": { "type": "number" },
+        "nagadMerchant": { "type": "string" },
+        "nagadPersonal": { "type": "string" },
+        "nagadFeePercent": { "type": "number" },
+        "rocketMerchant": { "type": "string" },
+        "rocketPersonal": { "type": "string" },
+        "rocketFeePercent": { "type": "number" },
+        "bankAccount": { "type": "string" },
+        "bankFeePercent": { "type": "number" },
+        "mcashNumber": { "type": "string" },
+        "mcashFeePercent": { "type": "number" },
+        "upayNumber": { "type": "string" },
+        "upayFeePercent": { "type": "number" },
+        "tapNumber": { "type": "string" },
+        "tapFeePercent": { "type": "number" },
+        "payoneerEmail": { "type": "string" },
+        "payoneerFeePercent": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["maintenanceMode", "updatedAt"]
@@ -267,6 +358,10 @@
       "schema": { "$ref": "#/entities/ChatMessage" },
       "description": "Messages inside a mutual friendship thread."
     },
+    "/blocked_links/{linkId}": {
+      "schema": { "$ref": "#/entities/BlockedLink" },
+      "description": "Bidirectional block records."
+    },
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/Report" },
       "description": "User reports with isolated chat excerpts."
@@ -279,6 +374,10 @@
       "schema": { "$ref": "#/entities/WithdrawRequest" },
       "description": "Manual withdraw requests managed by Main Admin."
     },
+    "/payment_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Personal payment requests requiring TrxID verification by Main Admin."
+    },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/PurchaseTransaction" },
       "description": "Coin and Subscribe purchase records."
@@ -287,9 +386,13 @@
       "schema": { "$ref": "#/entities/GiftTransaction" },
       "description": "Gift transfer records with 40/60 split."
     },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User status notifications."
+    },
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Global pricing, maintenance toggle, and notice banner."
+      "description": "Global pricing, payment settings, maintenance toggle, and notice banner."
     }
   }
 }

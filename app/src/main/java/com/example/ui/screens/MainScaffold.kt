@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AppLang
+import com.example.core.LanguagePreferences
 import com.example.core.signOut
 import com.example.core.stringsFor
 import com.example.model.Friendship
@@ -63,7 +64,6 @@ import com.example.model.UserPrivate
 import com.example.ui.theme.KothaPink
 import com.example.ui.theme.KothaPurple
 import com.example.ui.theme.KothaTheme
-import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.KothaViewModel
 import com.example.viewmodel.UiState
 import com.google.firebase.auth.FirebaseUser
@@ -79,15 +79,15 @@ private sealed interface SubScreen {
     data object EditProfile : SubScreen
     data object Verify : SubScreen
     data object Withdraw : SubScreen
-    data object Admin : SubScreen
+    data object BlockList : SubScreen
 }
 
 @Composable
 fun MainAppContent(
     firebaseUser: FirebaseUser,
     viewModel: KothaViewModel,
-    adminViewModel: AdminViewModel,
-    initialAdminRoute: Boolean = false
+    currentLang: AppLang,
+    onLanguageChange: (AppLang) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,9 +96,13 @@ fun MainAppContent(
     val userState by viewModel.userState.collectAsStateWithLifecycle()
     val onlineProfiles by viewModel.onlineProfiles.collectAsStateWithLifecycle()
     val friendships by viewModel.friendships.collectAsStateWithLifecycle()
+    val myBlockedLinks by viewModel.myBlockedLinks.collectAsStateWithLifecycle()
+    val allBlockedPeerIds by viewModel.allBlockedPeerIds.collectAsStateWithLifecycle()
     val appConfig by viewModel.appConfig.collectAsStateWithLifecycle()
     val reportsCount by viewModel.myReportsCount.collectAsStateWithLifecycle()
     val myWithdraws by viewModel.myWithdraws.collectAsStateWithLifecycle()
+    val myPaymentRequests by viewModel.myPaymentRequests.collectAsStateWithLifecycle()
+    val myNotifications by viewModel.myNotifications.collectAsStateWithLifecycle()
     val activeCall by viewModel.activeCall.collectAsStateWithLifecycle()
     val translatedCache by viewModel.translatedCache.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -111,18 +115,16 @@ fun MainAppContent(
     }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
-    var subScreen by remember(initialAdminRoute) {
-        mutableStateOf<SubScreen?>(if (initialAdminRoute) SubScreen.Admin else null)
-    }
+    var subScreen by remember { mutableStateOf<SubScreen?>(null) }
 
     val currentUser: UserPrivate? = (userState as? UiState.Success)?.data
     val darkTheme = currentUser?.darkMode ?: false
-    val lang = if (currentUser?.appLanguage == "BN") AppLang.BN else AppLang.EN
-    val strings = remember(lang) { stringsFor(lang) }
+    val strings = remember(currentLang) { stringsFor(currentLang) }
 
     LaunchedEffect(currentUser?.userId) {
         if (currentUser != null) {
-            viewModel.onUserLoaded(currentUser)
+            LanguagePreferences.initializeFromCloudIfUnset(context, currentUser.appLanguage)
+            viewModel.onUserLoaded(currentUser, strings)
         }
     }
 
@@ -187,7 +189,7 @@ fun MainAppContent(
                             )
                             Spacer(Modifier.height(16.dp))
                             BigPinkButton(
-                                text = "Logout",
+                                text = strings.logout,
                                 onClick = { signOut(credentialManager, scope) }
                             )
                         }
@@ -195,16 +197,10 @@ fun MainAppContent(
 
                     is UiState.Success -> {
                         val user = state.data
-                        if (subScreen == SubScreen.Admin) {
-                            AdminScreen(
-                                adminViewModel = adminViewModel,
-                                appConfig = appConfig,
-                                onBack = { subScreen = null },
-                                onShowMessage = { viewModel.showMessage(it) }
-                            )
-                        } else if (user == null) {
+                        if (user == null) {
                             OnboardingScreen(
                                 firebaseUser = firebaseUser,
+                                strings = strings,
                                 busy = busy,
                                 onSubmit = { name, email, avatar, gender, age, dob, phone ->
                                     viewModel.completeOnboarding(
@@ -215,24 +211,26 @@ fun MainAppContent(
                                         age = age,
                                         dateOfBirth = dob,
                                         phoneNumber = phone,
+                                        initialAppLanguage = currentLang.code,
+                                        strings = strings,
                                         onDone = {}
                                     )
                                 }
                             )
                         } else if (appConfig.maintenanceMode) {
                             MaintenanceGate(
-                                message = appConfig.maintenanceMessage.ifBlank { "Server kaj cholche, 1 ghonta por aso" },
-                                onOpenAdmin = { subScreen = SubScreen.Admin }
+                                message = appConfig.maintenanceMessage.ifBlank { strings.defaultMaintenanceMessage },
+                                logoutLabel = strings.logout,
+                                onLogout = { signOut(credentialManager, scope) }
                             )
                         } else if (user.isBannedNow() || reportsCount >= 3) {
                             BannedGate(
-                                warning = user.warningMessage.ifBlank {
-                                    "Your account has received $reportsCount safety reports and is temporarily banned for 1 day."
-                                },
+                                title = strings.accountRestrictedTitle,
+                                warning = user.warningMessage.ifBlank { strings.defaultBannedMessage },
+                                logoutLabel = strings.logout,
                                 onLogout = { signOut(credentialManager, scope) }
                             )
                         } else {
-                            // Full-screen Active Call Overlay
                             val call = activeCall
                             if (call != null) {
                                 CallScreen(
@@ -240,10 +238,10 @@ fun MainAppContent(
                                     callState = call,
                                     strings = strings,
                                     onNext = { viewModel.nextRandomCall(user) },
-                                    onRequestFriend = { viewModel.requestFriendInCall() },
-                                    onEndCall = { viewModel.endCallAndShowFriendPrompt() },
+                                    onRequestFriend = { viewModel.requestFriendInCall(strings) },
+                                    onEndCall = { viewModel.endCallAndShowFriendPrompt(byFreeExhaustion = false) },
                                     onRespondFriendPrompt = { accept ->
-                                        viewModel.respondToFriendPrompt(user, accept) { friendshipId ->
+                                        viewModel.respondToFriendPrompt(user, accept, strings) { friendshipId ->
                                             currentTab = MainTab.CHAT
                                             subScreen = SubScreen.ChatDetail(friendshipId)
                                         }
@@ -252,22 +250,30 @@ fun MainAppContent(
                                     onToggleCam = { viewModel.toggleCameraOff() },
                                     onUpdateBeauty = { viewModel.updateBeautyFilter(it) },
                                     onUpdateVoice = { viewModel.updateVoiceFilter(it) },
-                                    onSendGift = { gift -> viewModel.sendGiftInCall(user, gift) },
+                                    onSendGift = { gift -> viewModel.sendGiftInCall(user, gift, strings) },
                                     onReport = { reason ->
                                         viewModel.reportUser(
                                             reportedUserId = call.peer.userId,
                                             reportedUserName = call.peer.displayName,
                                             reason = reason,
-                                            source = "CALL"
+                                            source = "CALL",
+                                            strings = strings
                                         )
                                     },
                                     onBlock = {
-                                        viewModel.blockUser(user, call.peer.userId) {
+                                        viewModel.blockUser(
+                                            user = user,
+                                            targetUid = call.peer.userId,
+                                            targetName = call.peer.displayName,
+                                            targetAvatar = call.peer.avatarUrl,
+                                            targetCountry = call.peer.country,
+                                            strings = strings
+                                        ) {
                                             viewModel.dismissCallCompletely()
                                         }
                                     },
                                     onFilterLockedMessage = {
-                                        viewModel.showMessage("Filter use korte Subscribe Nao")
+                                        viewModel.showMessage(strings.filterLockedSubscribeMsg)
                                     }
                                 )
                             } else {
@@ -280,10 +286,12 @@ fun MainAppContent(
                                             val messages by viewModel.observeMessages(friendship.id)
                                                 .collectAsStateWithLifecycle(initialValue = emptyList())
                                             val peerId = friendship.peerIdFor(user.userId)
+                                            val peerName = friendship.peerNameFor(user.userId)
+                                            val peerAvatar = friendship.peerAvatarFor(user.userId)
                                             val peerProfile = onlineProfiles.firstOrNull { it.userId == peerId } ?: PublicProfile(
                                                 userId = peerId,
-                                                displayName = friendship.peerNameFor(user.userId),
-                                                avatarUrl = friendship.peerAvatarFor(user.userId),
+                                                displayName = peerName,
+                                                avatarUrl = peerAvatar,
                                                 verified = friendship.peerVerifiedFor(user.userId),
                                                 online = true
                                             )
@@ -307,7 +315,8 @@ fun MainAppContent(
                                                         user = user,
                                                         friendship = friendship,
                                                         messageType = "TEXT",
-                                                        text = txt
+                                                        text = txt,
+                                                        strings = strings
                                                     )
                                                 },
                                                 onSendVoice = { txt, dur ->
@@ -316,7 +325,8 @@ fun MainAppContent(
                                                         friendship = friendship,
                                                         messageType = "VOICE",
                                                         text = txt,
-                                                        audioDurationSec = dur
+                                                        audioDurationSec = dur,
+                                                        strings = strings
                                                     )
                                                 },
                                                 onSendPhoto = { uri, isPrivate ->
@@ -324,28 +334,38 @@ fun MainAppContent(
                                                         user = user,
                                                         friendship = friendship,
                                                         messageType = "PHOTO",
-                                                        text = if (isPrivate) "Private Photo" else "Photo",
+                                                        text = if (isPrivate) strings.privatePhotoBadge else strings.voiceNote,
                                                         photoUri = uri,
-                                                        privatePhoto = isPrivate
+                                                        privatePhoto = isPrivate,
+                                                        strings = strings
                                                     )
                                                 },
                                                 onStartAudioCall = {
-                                                    viewModel.startDirectCallWithFriend(user, peerProfile, isVideo = false)
+                                                    viewModel.startDirectCallWithFriend(user, peerProfile, isVideo = false, strings = strings)
                                                 },
                                                 onStartVideoCall = {
-                                                    viewModel.startDirectCallWithFriend(user, peerProfile, isVideo = true)
+                                                    viewModel.startDirectCallWithFriend(user, peerProfile, isVideo = true, strings = strings)
                                                 },
                                                 onReport = { reason, excerpt ->
                                                     viewModel.reportUser(
                                                         reportedUserId = peerId,
-                                                        reportedUserName = friendship.peerNameFor(user.userId),
+                                                        reportedUserName = peerName,
                                                         reason = reason,
                                                         source = "CHAT",
+                                                        strings = strings,
                                                         chatExcerpt = excerpt
                                                     )
                                                 },
                                                 onBlock = {
-                                                    viewModel.blockUser(user, peerId, friendship.id) {
+                                                    viewModel.blockUser(
+                                                        user = user,
+                                                        targetUid = peerId,
+                                                        targetName = peerName,
+                                                        targetAvatar = peerAvatar,
+                                                        targetCountry = peerProfile.country,
+                                                        friendshipId = friendship.id,
+                                                        strings = strings
+                                                    ) {
                                                         subScreen = null
                                                     }
                                                 },
@@ -370,7 +390,7 @@ fun MainAppContent(
                                                 )
                                             },
                                             onAddFriend = {
-                                                viewModel.addFriendFromProfile(user, sub.profile) { fId ->
+                                                viewModel.addFriendFromProfile(user, sub.profile, strings) { fId ->
                                                     currentTab = MainTab.CHAT
                                                     subScreen = SubScreen.ChatDetail(fId)
                                                 }
@@ -380,11 +400,19 @@ fun MainAppContent(
                                                     reportedUserId = sub.profile.userId,
                                                     reportedUserName = sub.profile.displayName,
                                                     reason = reason,
-                                                    source = "PROFILE"
+                                                    source = "PROFILE",
+                                                    strings = strings
                                                 )
                                             },
                                             onBlock = {
-                                                viewModel.blockUser(user, sub.profile.userId) {
+                                                viewModel.blockUser(
+                                                    user = user,
+                                                    targetUid = sub.profile.userId,
+                                                    targetName = sub.profile.displayName,
+                                                    targetAvatar = sub.profile.avatarUrl,
+                                                    targetCountry = sub.profile.country,
+                                                    strings = strings
+                                                ) {
                                                     subScreen = null
                                                 }
                                             }
@@ -394,11 +422,23 @@ fun MainAppContent(
                                     SubScreen.MyProfile -> {
                                         MyProfileScreen(
                                             user = user,
+                                            myWithdraws = myWithdraws,
                                             strings = strings,
                                             onBack = { subScreen = null },
                                             onOpenEditProfile = { subScreen = SubScreen.EditProfile },
                                             onOpenVerify = { subScreen = SubScreen.Verify },
-                                            onOpenWithdraw = { subScreen = SubScreen.Withdraw },
+                                            onOpenWithdraw = {
+                                                when {
+                                                    !user.verified -> {
+                                                        viewModel.showMessage(strings.verifyBeforeWithdrawTitle)
+                                                        subScreen = SubScreen.Verify
+                                                    }
+                                                    user.withdrawBalanceTaka < 1000L -> {
+                                                        viewModel.showMessage(strings.minWithdrawRequiredMsg)
+                                                    }
+                                                    else -> subScreen = SubScreen.Withdraw
+                                                }
+                                            },
                                             onOpenSettings = {
                                                 subScreen = null
                                                 currentTab = MainTab.SETTINGS
@@ -411,6 +451,7 @@ fun MainAppContent(
                                                     avatarUrl = user.avatarUrl,
                                                     phoneNumber = user.phoneNumber,
                                                     showStatsPublicly = show,
+                                                    strings = strings,
                                                     onSuccess = {}
                                                 )
                                             }
@@ -431,6 +472,7 @@ fun MainAppContent(
                                                     avatarUrl = avatar,
                                                     phoneNumber = phone,
                                                     showStatsPublicly = user.showStatsPublicly,
+                                                    strings = strings,
                                                     onSuccess = { subScreen = SubScreen.MyProfile }
                                                 )
                                             }
@@ -443,13 +485,15 @@ fun MainAppContent(
                                             busy = busy,
                                             strings = strings,
                                             onBack = { subScreen = SubScreen.MyProfile },
-                                            onSubmitVerification = { docType, docSummary, docBmp, selfieBmp ->
+                                            onSubmitVerification = { docType, docFullName, nidLast4, docBmp, selfieBmp ->
                                                 viewModel.submitVerification(
                                                     user = user,
                                                     docType = docType,
-                                                    docSummary = docSummary,
+                                                    docFullName = docFullName,
+                                                    nidLast4 = nidLast4,
                                                     docBitmap = docBmp,
                                                     selfieBitmap = selfieBmp,
+                                                    strings = strings,
                                                     onDone = { subScreen = SubScreen.MyProfile }
                                                 )
                                             },
@@ -460,21 +504,30 @@ fun MainAppContent(
                                     SubScreen.Withdraw -> {
                                         WithdrawScreen(
                                             user = user,
+                                            appConfig = appConfig,
                                             myWithdraws = myWithdraws,
                                             busy = busy,
                                             strings = strings,
                                             onBack = { subScreen = SubScreen.MyProfile },
                                             onOpenVerify = { subScreen = SubScreen.Verify },
                                             onSubmitWithdraw = { amt, method, acct ->
-                                                viewModel.submitWithdraw(user, amt, method, acct)
+                                                viewModel.submitWithdraw(user, appConfig, amt, method, acct, strings)
                                             }
                                         )
                                     }
 
-                                    SubScreen.Admin -> Unit
+                                    SubScreen.BlockList -> {
+                                        BlockListScreen(
+                                            blockedLinks = myBlockedLinks,
+                                            strings = strings,
+                                            onBack = { subScreen = null },
+                                            onUnblock = { link ->
+                                                viewModel.unblockUser(user, link.blockedId, strings)
+                                            }
+                                        )
+                                    }
 
                                     null -> {
-                                        // Main 4-Tab Adaptive Shell (NavigationRail on Expanded screens, NavigationBar on Compact)
                                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                             val isExpanded = maxWidth >= 600.dp
                                             Row(modifier = Modifier.fillMaxSize()) {
@@ -498,7 +551,6 @@ fun MainAppContent(
                                                 }
 
                                                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                                    // 1st / 2nd Report Safety Warning Banner
                                                     if (reportsCount in 1..2) {
                                                         Surface(
                                                             color = MaterialTheme.colorScheme.errorContainer,
@@ -511,7 +563,7 @@ fun MainAppContent(
                                                             ) {
                                                                 Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                                                 Text(
-                                                                    text = "Safety Warning ($reportsCount/3): Please follow community rules to avoid automatic 1-day ban.",
+                                                                    text = strings.safetyWarningFormat(reportsCount),
                                                                     style = MaterialTheme.typography.labelMedium,
                                                                     color = MaterialTheme.colorScheme.error
                                                                 )
@@ -526,20 +578,25 @@ fun MainAppContent(
                                                             .widthIn(max = 720.dp)
                                                             .align(Alignment.CenterHorizontally)
                                                     ) {
+                                                        val visibleOnline = onlineProfiles.filter {
+                                                            it.userId !in allBlockedPeerIds && it.userId !in user.blockedUids
+                                                        }
                                                         when (currentTab) {
                                                             MainTab.HOME -> {
                                                                 HomeScreen(
                                                                     user = user,
                                                                     strings = strings,
-                                                                    onlineUsers = onlineProfiles.filter { it.userId !in user.blockedUids },
+                                                                    onlineUsers = visibleOnline,
+                                                                    notifications = myNotifications,
                                                                     appConfig = appConfig,
                                                                     onToggleTheme = { viewModel.toggleTheme(!user.darkMode) },
                                                                     onOpenMyProfile = { subScreen = SubScreen.MyProfile },
                                                                     onOpenPublicProfile = { profile -> subScreen = SubScreen.PublicProfileView(profile) },
                                                                     onStartRandomVideo = {
-                                                                        viewModel.startRandomMatchCall(user, reportsCount, appConfig)
+                                                                        viewModel.startRandomMatchCall(user, reportsCount, appConfig, strings)
                                                                     },
-                                                                    onOpenSubscribe = { currentTab = MainTab.SUBSCRIBE }
+                                                                    onOpenSubscribe = { currentTab = MainTab.SUBSCRIBE },
+                                                                    onDismissNotification = { notifId -> viewModel.markNotificationRead(notifId) }
                                                                 )
                                                             }
 
@@ -547,9 +604,32 @@ fun MainAppContent(
                                                                 ChatListScreen(
                                                                     user = user,
                                                                     friendships = friendships,
-                                                                    onlineProfiles = onlineProfiles,
+                                                                    onlineProfiles = visibleOnline,
+                                                                    allBlockedPeerIds = allBlockedPeerIds,
                                                                     strings = strings,
-                                                                    onOpenChat = { f -> subScreen = SubScreen.ChatDetail(f.id) }
+                                                                    onOpenChat = { f -> subScreen = SubScreen.ChatDetail(f.id) },
+                                                                    onBlockPeer = { f ->
+                                                                        val peerId = f.peerIdFor(user.userId)
+                                                                        val peerCountry = onlineProfiles.firstOrNull { it.userId == peerId }?.country.orEmpty()
+                                                                        viewModel.blockUser(
+                                                                            user = user,
+                                                                            targetUid = peerId,
+                                                                            targetName = f.peerNameFor(user.userId),
+                                                                            targetAvatar = f.peerAvatarFor(user.userId),
+                                                                            targetCountry = peerCountry,
+                                                                            friendshipId = f.id,
+                                                                            strings = strings
+                                                                        )
+                                                                    },
+                                                                    onReportPeer = { f, reason ->
+                                                                        viewModel.reportUser(
+                                                                            reportedUserId = f.peerIdFor(user.userId),
+                                                                            reportedUserName = f.peerNameFor(user.userId),
+                                                                            reason = reason,
+                                                                            source = "CHAT_LIST",
+                                                                            strings = strings
+                                                                        )
+                                                                    }
                                                                 )
                                                             }
 
@@ -557,23 +637,46 @@ fun MainAppContent(
                                                                 SubscribeScreen(
                                                                     user = user,
                                                                     appConfig = appConfig,
+                                                                    myPaymentRequests = myPaymentRequests,
                                                                     strings = strings,
                                                                     busy = busy,
-                                                                    onBuyCoins = { pkg, price, method ->
-                                                                        viewModel.buyCoins(user, pkg, price, method)
+                                                                    onBuyCoinsInstant = { pkg, price, method, channel ->
+                                                                        viewModel.buyCoinsInstant(user, pkg, price, method, channel, strings)
                                                                     },
-                                                                    onBuySubscribe = { pkg, price, method ->
-                                                                        viewModel.buySubscription(user, pkg, price, method)
+                                                                    onBuySubscribeInstant = { pkg, price, method, channel ->
+                                                                        viewModel.buySubscriptionInstant(user, pkg, price, method, channel, strings)
                                                                     },
-                                                                    onCancelSubscription = { viewModel.cancelSubscription() }
+                                                                    onSubmitPersonalPayment = { kind, pkgId, pkgName, amt, coins, days, method, trxId, senderNum, onDone ->
+                                                                        viewModel.submitPersonalPaymentRequest(
+                                                                            user = user,
+                                                                            kind = kind,
+                                                                            packageId = pkgId,
+                                                                            packageName = pkgName,
+                                                                            amountTaka = amt,
+                                                                            coinsAdded = coins,
+                                                                            validityDays = days,
+                                                                            method = method,
+                                                                            trxId = trxId,
+                                                                            senderNumber = senderNum,
+                                                                            strings = strings,
+                                                                            onDone = onDone
+                                                                        )
+                                                                    },
+                                                                    onCancelSubscription = { viewModel.cancelSubscription(strings) }
                                                                 )
                                                             }
 
                                                             MainTab.SETTINGS -> {
                                                                 SettingsScreen(
                                                                     user = user,
+                                                                    appConfig = appConfig,
+                                                                    currentLang = currentLang,
                                                                     strings = strings,
                                                                     busy = busy,
+                                                                    onLanguageSelected = { newLang ->
+                                                                        onLanguageChange(newLang)
+                                                                        viewModel.switchAppLanguageImmediate(newLang.code)
+                                                                    },
                                                                     onSaveSettings = { prefGender, prefLang, ownLang, audio, video, free, dark, notif, appLang, autoTrans ->
                                                                         viewModel.saveSettings(
                                                                             preferredGender = prefGender,
@@ -585,12 +688,13 @@ fun MainAppContent(
                                                                             darkMode = dark,
                                                                             notificationsEnabled = notif,
                                                                             appLanguage = appLang,
-                                                                            autoTranslationEnabled = autoTrans
+                                                                            autoTranslationEnabled = autoTrans,
+                                                                            strings = strings
                                                                         )
                                                                     },
                                                                     onOpenEditProfile = { subScreen = SubScreen.EditProfile },
-                                                                    onLogout = { signOut(credentialManager, scope) },
-                                                                    onOpenHiddenAdminRoute = { subScreen = SubScreen.Admin }
+                                                                    onOpenBlockList = { subScreen = SubScreen.BlockList },
+                                                                    onLogout = { signOut(credentialManager, scope) }
                                                                 )
                                                             }
                                                         }
@@ -610,7 +714,7 @@ fun MainAppContent(
 }
 
 @Composable
-private fun MaintenanceGate(message: String, onOpenAdmin: () -> Unit) {
+private fun MaintenanceGate(message: String, logoutLabel: String, onLogout: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -621,7 +725,7 @@ private fun MaintenanceGate(message: String, onOpenAdmin: () -> Unit) {
     ) {
         Icon(
             imageVector = Icons.Filled.Build,
-            contentDescription = "Maintenance",
+            contentDescription = null,
             tint = KothaPurple,
             modifier = Modifier.size(64.dp)
         )
@@ -633,14 +737,12 @@ private fun MaintenanceGate(message: String, onOpenAdmin: () -> Unit) {
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(24.dp))
-        androidx.compose.material3.TextButton(onClick = onOpenAdmin) {
-            Text("Admin Access", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        BigPinkButton(text = logoutLabel, onClick = onLogout)
     }
 }
 
 @Composable
-private fun BannedGate(warning: String, onLogout: () -> Unit) {
+private fun BannedGate(title: String, warning: String, logoutLabel: String, onLogout: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -661,12 +763,12 @@ private fun BannedGate(warning: String, onLogout: () -> Unit) {
             ) {
                 Icon(
                     imageVector = Icons.Filled.GppBad,
-                    contentDescription = "Account Suspended",
+                    contentDescription = title,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(56.dp)
                 )
                 Text(
-                    text = "Account Restricted",
+                    text = title,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error
@@ -677,7 +779,7 @@ private fun BannedGate(warning: String, onLogout: () -> Unit) {
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(8.dp))
-                BigPinkButton(text = "Logout", onClick = onLogout)
+                BigPinkButton(text = logoutLabel, onClick = onLogout)
             }
         }
     }

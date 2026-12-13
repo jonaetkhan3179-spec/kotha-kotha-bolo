@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.core.AppLang
+import com.example.core.UiStrings
 import com.example.core.getAppSigningSha1
 import com.example.core.onGoogleSignInClicked
 import com.example.ui.theme.KothaPinkSoft
@@ -56,6 +59,9 @@ import com.example.ui.theme.TextSecondaryLight
 
 @Composable
 fun OpeningScreen(
+    strings: UiStrings,
+    currentLang: AppLang,
+    onSelectLanguage: (AppLang) -> Unit,
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -72,7 +78,6 @@ fun OpeningScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Subtle pink + purple ambient glow behind illustration
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -90,11 +95,25 @@ fun OpeningScreen(
                 .widthIn(max = 560.dp)
                 .align(Alignment.Center)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppLang.entries.forEach { langOption ->
+                        FilterChip(
+                            selected = currentLang == langOption,
+                            onClick = { onSelectLanguage(langOption) },
+                            label = { Text(langOption.label) }
+                        )
+                    }
+                }
+            }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -105,21 +124,21 @@ fun OpeningScreen(
                     color = PureWhite,
                     shadowElevation = 6.dp,
                     modifier = Modifier
-                        .size(290.dp)
+                        .size(280.dp)
                         .clip(RoundedCornerShape(32.dp))
                 ) {
                     Image(
                         painter = painterResource(R.drawable.img_opening_hero),
-                        contentDescription = "Boy and girl laughing on video call",
+                        contentDescription = strings.openingTaglineTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
 
                 Text(
-                    text = "Talk to New Friends",
+                    text = strings.openingTaglineTitle,
                     style = MaterialTheme.typography.displaySmall,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimaryLight,
@@ -129,7 +148,7 @@ fun OpeningScreen(
                 Spacer(Modifier.height(10.dp))
 
                 Text(
-                    text = "Make New Friends, Talk in Your Language",
+                    text = strings.openingTaglineSubtitle,
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextSecondaryLight,
                     textAlign = TextAlign.Center
@@ -150,13 +169,13 @@ fun OpeningScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.ErrorOutline,
-                                contentDescription = "Login error",
+                                contentDescription = strings.googleSignInFailed,
                                 tint = MaterialTheme.colorScheme.error
                             )
                             SelectionContainer {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "Google Sign-In Failed",
+                                        text = strings.googleSignInFailed,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.error
@@ -185,7 +204,7 @@ fun OpeningScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BigPinkButton(
-                    text = "Continue with Google",
+                    text = strings.continueWithGoogle,
                     loading = isLoading,
                     testTag = "continue_with_google_button",
                     onClick = {

@@ -22,7 +22,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
-private const val AI_TAG = "KothaAiRepo"
+private const val AI_TAG = "BaatKiyaAiRepo"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 
@@ -210,7 +210,7 @@ class AiRepository {
         userMessage: String
     ): Result<String> {
         return try {
-            val prompt = "You are $partnerName from $partnerCountry speaking $partnerLanguage on Kotha, " +
+            val prompt = "You are $partnerName from $partnerCountry speaking $partnerLanguage on BaatKiya - Video Chat, " +
                 "a friendly 18+ social video & chat app. Reply warmly in $partnerLanguage in 1-2 short casual sentences " +
                 "to this message:\n$userMessage"
             val reply = runWithFallback { model ->

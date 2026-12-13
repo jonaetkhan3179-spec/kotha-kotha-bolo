@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,17 +15,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -39,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,17 +54,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.core.AppLang
 import com.example.core.UiStrings
+import com.example.model.AppConfig
 import com.example.model.KothaConstants
 import com.example.model.UserPrivate
+import com.example.ui.theme.KothaPurple
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     user: UserPrivate,
+    appConfig: AppConfig,
+    currentLang: AppLang,
     strings: UiStrings,
     busy: Boolean,
+    onLanguageSelected: (AppLang) -> Unit,
     onSaveSettings: (
         preferredGender: String,
         preferredLanguage: String,
@@ -73,10 +84,11 @@ fun SettingsScreen(
         autoTranslationEnabled: Boolean
     ) -> Unit,
     onOpenEditProfile: () -> Unit,
-    onLogout: () -> Unit,
-    onOpenHiddenAdminRoute: () -> Unit
+    onOpenBlockList: () -> Unit,
+    onLogout: () -> Unit
 ) {
     val context = LocalContext.current
+    val isMainAdmin = user.email.equals(KothaConstants.ADMIN_EMAIL, ignoreCase = true)
 
     var preferredGender by remember(user.userId) { mutableStateOf(user.preferredGender) }
     var preferredLanguage by remember(user.userId) { mutableStateOf(user.preferredLanguage) }
@@ -86,14 +98,14 @@ fun SettingsScreen(
     var freeNow by remember(user.userId) { mutableStateOf(user.freeNow) }
     var darkMode by remember(user.userId) { mutableStateOf(user.darkMode) }
     var notificationsEnabled by remember(user.userId) { mutableStateOf(user.notificationsEnabled) }
-    var appLanguage by remember(user.userId) { mutableStateOf(user.appLanguage) }
     var autoTranslationEnabled by remember(user.userId) { mutableStateOf(user.autoTranslationEnabled) }
 
     var showPrefLangMenu by remember { mutableStateOf(false) }
     var showOwnLangMenu by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var adminTapCount by remember { mutableIntStateOf(0) }
+
+    val websiteUrl = appConfig.adminPanelUrl.ifBlank { BuildConfig.ADMIN_PANEL_URL }
 
     LazyColumn(
         modifier = Modifier
@@ -117,7 +129,7 @@ fun SettingsScreen(
             }
         }
 
-        // Required Call Match Settings Card
+        // Call Preferences Card
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -170,19 +182,18 @@ fun SettingsScreen(
                         Switch(checked = freeNow, onCheckedChange = { freeNow = it })
                     }
 
-                    // Language Filter (11 Languages OR Sobai)
                     Text(strings.languageFilterTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Box {
                         OutlinedButton(
                             onClick = { showPrefLangMenu = true },
                             modifier = Modifier.fillMaxWidth().testTag("settings_language_filter_btn")
                         ) {
-                            Text("Filter: $preferredLanguage")
+                            Text("${strings.filterPrefix} ${strings.languageDisplayName(preferredLanguage)}")
                         }
                         DropdownMenu(expanded = showPrefLangMenu, onDismissRequest = { showPrefLangMenu = false }) {
                             KothaConstants.LANGUAGE_FILTER_OPTIONS.forEach { lang ->
                                 DropdownMenuItem(
-                                    text = { Text(lang) },
+                                    text = { Text(strings.languageDisplayName(lang)) },
                                     onClick = {
                                         preferredLanguage = lang
                                         showPrefLangMenu = false
@@ -198,12 +209,12 @@ fun SettingsScreen(
                             onClick = { showOwnLangMenu = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("My Language: $ownLanguage")
+                            Text("${strings.myLanguagePrefix} ${strings.languageDisplayName(ownLanguage)}")
                         }
                         DropdownMenu(expanded = showOwnLangMenu, onDismissRequest = { showOwnLangMenu = false }) {
                             KothaConstants.ELEVEN_LANGUAGES.forEach { lang ->
                                 DropdownMenuItem(
-                                    text = { Text(lang) },
+                                    text = { Text(strings.languageDisplayName(lang)) },
                                     onClick = {
                                         ownLanguage = lang
                                         showOwnLangMenu = false
@@ -227,7 +238,7 @@ fun SettingsScreen(
                                 freeNow,
                                 darkMode,
                                 notificationsEnabled,
-                                appLanguage,
+                                currentLang.code,
                                 autoTranslationEnabled
                             )
                         }
@@ -255,7 +266,7 @@ fun SettingsScreen(
                     )
                     ListItem(
                         headlineContent = { Text(strings.autoTranslation) },
-                        supportingContent = { Text("Top translated, bottom original") },
+                        supportingContent = { Text(strings.autoTranslationDesc) },
                         trailingContent = { Switch(checked = autoTranslationEnabled, onCheckedChange = { autoTranslationEnabled = it }) }
                     )
                     ListItem(
@@ -264,9 +275,10 @@ fun SettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AppLang.entries.forEach { l ->
                                     FilterChip(
-                                        selected = appLanguage == l.code,
-                                        onClick = { appLanguage = l.code },
-                                        label = { Text(l.label) }
+                                        selected = currentLang == l,
+                                        onClick = { onLanguageSelected(l) },
+                                        label = { Text(l.label) },
+                                        modifier = Modifier.testTag("settings_lang_${l.code}")
                                     )
                                 }
                             }
@@ -278,15 +290,23 @@ fun SettingsScreen(
                         modifier = Modifier.clickable(onClick = onOpenEditProfile)
                     )
                     ListItem(
+                        leadingContent = { Icon(Icons.Filled.Block, contentDescription = null) },
+                        headlineContent = { Text(strings.blockList) },
+                        supportingContent = { Text(strings.blockListDesc) },
+                        modifier = Modifier
+                            .testTag("settings_block_list_btn")
+                            .clickable(onClick = onOpenBlockList)
+                    )
+                    ListItem(
                         leadingContent = { Icon(Icons.Filled.Share, contentDescription = null) },
                         headlineContent = { Text(strings.shareWithFriend) },
-                        supportingContent = { Text("WhatsApp / Facebook / Messenger") },
+                        supportingContent = { Text(strings.shareAppsDesc) },
                         modifier = Modifier.clickable {
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    "Talk to new friends in your language on Kotha - Kotha Bolo! https://kotha.app"
+                                    strings.shareMessageFormat("https://baatkiya.app")
                                 )
                             }
                             context.startActivity(Intent.createChooser(sendIntent, strings.shareWithFriend))
@@ -313,23 +333,53 @@ fun SettingsScreen(
             }
         }
 
-        // Hidden /admin gesture on version footer (no Admin button visible to normal users)
+        // Separate Admin Panel button at bottom of Settings: ONLY visible for jonaetkhan3179@gmail.com
+        if (isMainAdmin) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = KothaPurple)
+                            Text(strings.adminPanelButton, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Text(strings.adminPanelDesc, style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            onClick = {
+                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl))
+                                context.startActivity(browserIntent)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = KothaPurple),
+                            shape = RoundedCornerShape(24.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("settings_admin_panel_btn")
+                        ) {
+                            Icon(Icons.Filled.OpenInBrowser, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(strings.adminPanelButton, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        adminTapCount++
-                        if (adminTapCount >= 5) {
-                            adminTapCount = 0
-                            onOpenHiddenAdminRoute()
-                        }
-                    }
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Kotha - Kotha Bolo • v1.0 (18+)",
+                    text = "BaatKiya - Video Chat • v1.0 (18+)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -341,14 +391,8 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
             title = { Text(strings.help) },
-            text = {
-                Text(
-                    "1. Complete Settings before pressing Start Video Now.\n" +
-                        "2. Both users must click YES on 'Friend Banabe?' to start Friend Chat.\n" +
-                        "3. Verify with NID or Birth Certificate + Live Selfie to unlock Withdraw."
-                )
-            },
-            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text("OK") } }
+            text = { Text(strings.helpBody) },
+            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text(strings.okLabel) } }
         )
     }
 
@@ -356,16 +400,8 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             title = { Text(strings.privacyPolicy) },
-            text = {
-                Text(
-                    "• 18+ Only platform.\n" +
-                        "• Phone, Email, Coin, Subscribe & Withdraw balance are strictly private to you.\n" +
-                        "• Video calls silently block screenshots & screen recording.\n" +
-                        "• Admins can view ONLY reported chat excerpts, never private chats.\n" +
-                        "• Video file sending in chat is disabled for user safety."
-                )
-            },
-            confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") } }
+            text = { Text(strings.privacyBody) },
+            confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text(strings.closeLabel) } }
         )
     }
 }

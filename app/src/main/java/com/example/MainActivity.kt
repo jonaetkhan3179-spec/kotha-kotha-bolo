@@ -1,6 +1,5 @@
 package com.example
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,16 +21,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.AppLang
+import com.example.core.LanguagePreferences
 import com.example.core.attemptAutoSignIn
 import com.example.core.configureAppCheck
-import com.example.data.AdminRepository
+import com.example.core.stringsFor
 import com.example.data.AiRepository
 import com.example.data.KothaRepository
 import com.example.ui.screens.MainAppContent
 import com.example.ui.screens.OpeningScreen
 import com.example.ui.theme.KothaPink
 import com.example.ui.theme.KothaTheme
-import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.KothaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -41,6 +41,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -49,11 +50,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         configureAppCheck(this, intent)
 
-        val openedAdminLink = isAdminDeepLink(intent)
-
         setContent {
             val currentUser by remember { Firebase.auth.authStateFlow() }
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+            val currentLang by remember { LanguagePreferences.observeLanguage(this) }
+                .collectAsStateWithLifecycle(initialValue = AppLang.EN)
 
             val scope = rememberCoroutineScope()
             val credentialManager = remember(this) { CredentialManager.create(this) }
@@ -74,13 +76,21 @@ class MainActivity : ComponentActivity() {
             }
 
             if (currentUser == null) {
+                val strings = remember(currentLang) { stringsFor(currentLang) }
                 KothaTheme(darkTheme = false) {
                     if (checkingAutoSignIn) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = KothaPink)
                         }
                     } else {
-                        OpeningScreen(onAuthSuccess = {})
+                        OpeningScreen(
+                            strings = strings,
+                            currentLang = currentLang,
+                            onSelectLanguage = { lang ->
+                                scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
+                            },
+                            onAuthSuccess = {}
+                        )
                     }
                 }
             } else {
@@ -103,32 +113,17 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
-                    val adminVm: AdminViewModel = viewModel(
-                        key = "admin_${signedInUser.uid}",
-                        factory = viewModelFactory {
-                            initializer {
-                                AdminViewModel(
-                                    adminRepo = AdminRepository(db),
-                                    currentUserId = signedInUser.uid
-                                )
-                            }
-                        }
-                    )
                     MainAppContent(
                         firebaseUser = signedInUser,
                         viewModel = kothaVm,
-                        adminViewModel = adminVm,
-                        initialAdminRoute = openedAdminLink
+                        currentLang = currentLang,
+                        onLanguageChange = { lang ->
+                            scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
+                        }
                     )
                 }
             }
         }
-    }
-
-    private fun isAdminDeepLink(intent: Intent?): Boolean {
-        val data = intent?.data ?: return false
-        return data.host.equals("admin", ignoreCase = true) ||
-            data.path.orEmpty().startsWith("/admin", ignoreCase = true)
     }
 }
 

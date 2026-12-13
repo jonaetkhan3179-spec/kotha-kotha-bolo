@@ -8,21 +8,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.UiStrings
 import com.example.model.AppConfig
 import com.example.model.PublicProfile
+import com.example.model.UserNotification
 import com.example.model.UserPrivate
 
 @Composable
@@ -49,19 +49,22 @@ fun HomeScreen(
     user: UserPrivate,
     strings: UiStrings,
     onlineUsers: List<PublicProfile>,
+    notifications: List<UserNotification>,
     appConfig: AppConfig,
     onToggleTheme: () -> Unit,
     onOpenMyProfile: () -> Unit,
     onOpenPublicProfile: (PublicProfile) -> Unit,
     onStartRandomVideo: () -> Unit,
-    onOpenSubscribe: () -> Unit
+    onOpenSubscribe: () -> Unit,
+    onDismissNotification: (String) -> Unit
 ) {
     val isSubscriber = user.isSubscriptionValidNow()
     val videoLeftText = if (isSubscriber) {
-        "${strings.videoLeftPrefix} Unlimited"
+        "${strings.videoLeftPrefix} ${strings.unlimitedLabel}"
     } else {
         "${strings.videoLeftPrefix} ${user.totalVideoCallsAvailable()} ${strings.leftSuffix}"
     }
+    val unreadNotifications = notifications.filter { !it.read }.take(3)
 
     LazyColumn(
         modifier = Modifier
@@ -70,7 +73,6 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Top Bar: Photo + Name on Left, Moon/Sun Theme Icon on Right
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -99,7 +101,7 @@ fun HomeScreen(
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "${user.coinBalance} Coins",
+                            text = "${user.coinBalance} ${strings.coinsLabel}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -112,14 +114,55 @@ fun HomeScreen(
                 ) {
                     Icon(
                         imageVector = if (user.darkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                        contentDescription = "Toggle Dark/Light Mode",
+                        contentDescription = strings.darkMode,
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
         }
 
-        // Below Top: Side-by-side "Video: X Left" and "Subscriber" / "Free User"
+        // Unread Admin/System Notifications (Verification Approved/Rejected, Payment Approved/Rejected, Withdraw Sent)
+        if (unreadNotifications.isNotEmpty()) {
+            items(unreadNotifications, key = { "notif_${it.id}" }) { notif ->
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (notif.type.contains("REJECT")) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.primaryContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Notifications,
+                            contentDescription = null,
+                            tint = if (notif.type.contains("REJECT")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.localizeNotificationTitle(notif),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = strings.localizeNotificationMessage(notif),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        IconButton(onClick = { onDismissNotification(notif.id) }) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.dismissLabel)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -183,7 +226,6 @@ fun HomeScreen(
             }
         }
 
-        // Daily Streak Banner: "Tumi tana X din ascho!"
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -197,7 +239,8 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.LocalFireDepartment,
@@ -211,7 +254,7 @@ fun HomeScreen(
                         )
                     }
                     Text(
-                        text = "Daily +1A/+1V",
+                        text = strings.dailyBonusLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -219,7 +262,6 @@ fun HomeScreen(
             }
         }
 
-        // Admin Notice Banner if present
         if (appConfig.noticeBanner.isNotBlank()) {
             item {
                 Surface(
@@ -234,7 +276,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Campaign,
-                            contentDescription = "Announcement",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
@@ -248,7 +290,6 @@ fun HomeScreen(
             }
         }
 
-        // Middle Big Pink Button: "Start Video Now"
         item {
             Box(
                 modifier = Modifier
@@ -271,7 +312,10 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = if (user.settingsCompleted) {
-                            "Filter: ${user.preferredGender} • ${user.preferredLanguage}"
+                            strings.filterSummaryFormat(
+                                strings.genderDisplayName(user.preferredGender),
+                                strings.languageDisplayName(user.preferredLanguage)
+                            )
                         } else {
                             strings.completeSettingsFirst
                         },
@@ -288,7 +332,6 @@ fun HomeScreen(
             }
         }
 
-        // Online Now section
         item {
             Text(
                 text = strings.onlineNow,
@@ -311,12 +354,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "No other members online at this moment",
+                            text = strings.noOnlineUsersTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Tap \"Start Video Now\" to try an AI Conversation Partner or wait for friends to join!",
+                            text = strings.noOnlineUsersSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -359,7 +402,7 @@ fun HomeScreen(
                                     verified = profile.verified
                                 )
                                 Text(
-                                    text = "${profile.country} • ${profile.ownLanguage}",
+                                    text = "${profile.country} • ${strings.languageDisplayName(profile.ownLanguage)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -367,7 +410,7 @@ fun HomeScreen(
                         }
 
                         PillBadge(
-                            text = if (profile.freeNow) "Free" else "Busy",
+                            text = if (profile.freeNow) strings.freeStatus else strings.busyStatus,
                             containerColor = if (profile.freeNow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = if (profile.freeNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )

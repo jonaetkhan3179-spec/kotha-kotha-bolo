@@ -5,18 +5,21 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.ContentValidator
+import com.example.core.UiStrings
 import com.example.data.AiRepository
 import com.example.data.KothaRepository
 import com.example.model.AppConfig
 import com.example.model.BeautyFilterSettings
-import com.example.model.ChatMessage
+import com.example.model.BlockedLink
 import com.example.model.CoinPackage
 import com.example.model.Friendship
 import com.example.model.GiftItem
 import com.example.model.KothaConstants
 import com.example.model.PaymentMethod
+import com.example.model.PaymentRequest
 import com.example.model.PublicProfile
 import com.example.model.SubscribePackage
+import com.example.model.UserNotification
 import com.example.model.UserPrivate
 import com.example.model.VoiceFilterType
 import com.example.model.WithdrawMethod
@@ -32,10 +35,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -58,7 +62,7 @@ data class ActiveCallState(
     val peerAcceptedFriend: Boolean = false,
     val activeGiftAnimation: GiftItem? = null,
     val showPostCallFriendPrompt: Boolean = false,
-    val callEndedReason: String? = null
+    val callEndedByFreeExhaustion: Boolean = false
 )
 
 class KothaViewModel(
@@ -68,7 +72,7 @@ class KothaViewModel(
 ) : ViewModel() {
 
     private companion object {
-        const val TAG = "KothaVM"
+        const val TAG = "BaatKiyaVM"
         const val STOP_MS = 5000L
     }
 
@@ -101,6 +105,24 @@ class KothaViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
 
+    val myBlockedLinks: StateFlow<List<BlockedLink>> = repo.observeMyBlockedLinks(currentUserId)
+        .catch { e ->
+            unwrapFirestoreError(e, "Failed to load block list")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
+
+    private val blockedByLinks: StateFlow<List<BlockedLink>> = repo.observeBlockedByLinks(currentUserId)
+        .catch { e ->
+            unwrapFirestoreError(e, "Failed to load reverse block list")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
+
+    val allBlockedPeerIds: StateFlow<Set<String>> = combine(myBlockedLinks, blockedByLinks) { mine, theirs ->
+        (mine.map { it.blockedId } + theirs.map { it.blockerId }).toSet()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptySet())
+
     val appConfig: StateFlow<AppConfig> = repo.observeAppConfig(currentUserId)
         .catch { e ->
             unwrapFirestoreError(e, "Failed to load config")
@@ -118,6 +140,20 @@ class KothaViewModel(
     val myWithdraws: StateFlow<List<WithdrawRequest>> = repo.observeMyWithdrawRequests(currentUserId)
         .catch { e ->
             unwrapFirestoreError(e, "Failed to load withdraw requests")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
+
+    val myPaymentRequests: StateFlow<List<PaymentRequest>> = repo.observeMyPaymentRequests(currentUserId)
+        .catch { e ->
+            unwrapFirestoreError(e, "Failed to load payment requests")
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
+
+    val myNotifications: StateFlow<List<UserNotification>> = repo.observeMyNotifications(currentUserId)
+        .catch { e ->
+            unwrapFirestoreError(e, "Failed to load notifications")
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_MS), emptyList())
@@ -150,14 +186,14 @@ class KothaViewModel(
         }
     }
 
-    fun onUserLoaded(user: UserPrivate) {
+    fun onUserLoaded(user: UserPrivate, strings: UiStrings) {
         if (!bonusSyncedForDay) {
             bonusSyncedForDay = true
             viewModelScope.launch {
                 val res = repo.syncDailyBonusAndExpiries(user)
                 val bonusCoins = res.getOrDefault(0L)
                 if (bonusCoins > 0L) {
-                    _snackbarEvents.tryEmit("Streak Bonus! +$bonusCoins Coins added!")
+                    _snackbarEvents.tryEmit(strings.streakBonusFormat(bonusCoins))
                 }
             }
         }
@@ -165,6 +201,12 @@ class KothaViewModel(
 
     fun showMessage(msg: String) {
         _snackbarEvents.tryEmit(msg)
+    }
+
+    fun markNotificationRead(notifId: String) {
+        viewModelScope.launch {
+            repo.markNotificationRead(notifId)
+        }
     }
 
     fun completeOnboarding(
@@ -175,10 +217,12 @@ class KothaViewModel(
         age: Int,
         dateOfBirth: String,
         phoneNumber: String,
+        initialAppLanguage: String,
+        strings: UiStrings,
         onDone: () -> Unit
     ) {
         if (age < 18) {
-            _snackbarEvents.tryEmit("Sorry, you must be 18+ to use this app")
+            _snackbarEvents.tryEmit(strings.underAgeTitle)
             return
         }
         viewModelScope.launch {
@@ -190,17 +234,24 @@ class KothaViewModel(
                 gender = gender,
                 age = age,
                 dateOfBirth = dateOfBirth,
-                phoneNumber = phoneNumber
+                phoneNumber = phoneNumber,
+                initialAppLanguage = initialAppLanguage
             )
             _busy.value = false
             res.onSuccess { onDone() }
-                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: "Failed to save profile") }
+                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg) }
         }
     }
 
     fun toggleTheme(darkMode: Boolean) {
         viewModelScope.launch {
             repo.toggleTheme(darkMode)
+        }
+    }
+
+    fun switchAppLanguageImmediate(appLanguage: String) {
+        viewModelScope.launch {
+            repo.updateAppLanguageOnly(appLanguage)
         }
     }
 
@@ -214,7 +265,8 @@ class KothaViewModel(
         darkMode: Boolean,
         notificationsEnabled: Boolean,
         appLanguage: String,
-        autoTranslationEnabled: Boolean
+        autoTranslationEnabled: Boolean,
+        strings: UiStrings
     ) {
         viewModelScope.launch {
             _busy.value = true
@@ -231,8 +283,8 @@ class KothaViewModel(
                 autoTranslationEnabled = autoTranslationEnabled
             )
             _busy.value = false
-            res.onSuccess { _snackbarEvents.tryEmit("Settings saved") }
-                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: "Could not save settings") }
+            res.onSuccess { _snackbarEvents.tryEmit(strings.settingsSavedMsg) }
+                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: strings.settingsSaveFailedMsg) }
         }
     }
 
@@ -243,15 +295,16 @@ class KothaViewModel(
         avatarUrl: String,
         phoneNumber: String,
         showStatsPublicly: Boolean,
+        strings: UiStrings,
         onSuccess: () -> Unit
     ) {
-        val err = ContentValidator.validateAboutMe(aboutMe)
+        val err = ContentValidator.validateAboutMeError(aboutMe)
         if (err != null) {
-            _snackbarEvents.tryEmit(err)
+            _snackbarEvents.tryEmit(strings.aboutMeErrorText(err))
             return
         }
         if (currentUser.verified && displayName.trim() != currentUser.displayName.trim()) {
-            _snackbarEvents.tryEmit("Verified user cannot change Name to different name from NID")
+            _snackbarEvents.tryEmit(strings.verifiedNameChangeError)
             return
         }
         viewModelScope.launch {
@@ -266,25 +319,28 @@ class KothaViewModel(
             )
             _busy.value = false
             res.onSuccess {
-                _snackbarEvents.tryEmit("Profile updated")
+                _snackbarEvents.tryEmit(strings.profileUpdatedMsg)
                 onSuccess()
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Update failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
 
-    fun startRandomMatchCall(user: UserPrivate, reportsCount: Int, config: AppConfig) {
+    private fun isLanguageMatch(filterPref: String, candidateLang: String): Boolean =
+        filterPref == "Everyone" || filterPref == "Sobai" || candidateLang == filterPref
+
+    fun startRandomMatchCall(user: UserPrivate, reportsCount: Int, config: AppConfig, strings: UiStrings) {
         if (config.maintenanceMode) {
-            _snackbarEvents.tryEmit(config.maintenanceMessage.ifBlank { "Server kaj cholche, 1 ghonta por aso" })
+            _snackbarEvents.tryEmit(config.maintenanceMessage.ifBlank { strings.defaultMaintenanceMessage })
             return
         }
         if (user.isBannedNow() || reportsCount >= 3) {
-            _snackbarEvents.tryEmit("Account temporarily banned due to safety reports")
+            _snackbarEvents.tryEmit(strings.defaultBannedMessage)
             return
         }
         if (!user.settingsCompleted) {
-            _snackbarEvents.tryEmit("Please complete Settings first")
+            _snackbarEvents.tryEmit(strings.completeSettingsFirst)
             return
         }
         val wantVideo = user.videoEnabled || !user.audioEnabled
@@ -292,7 +348,7 @@ class KothaViewModel(
         if (!isSub) {
             val left = if (wantVideo) user.totalVideoCallsAvailable() else user.totalAudioCallsAvailable()
             if (left <= 0L) {
-                _snackbarEvents.tryEmit("Free sesh, aro kotha bolte Subscribe nao")
+                _snackbarEvents.tryEmit(strings.freeCallsExhaustedMsg)
                 return
             }
         }
@@ -302,12 +358,12 @@ class KothaViewModel(
             if (!isSub) {
                 repo.consumeFreeTrialCall(user, wantVideo)
             }
-            val blocked = user.blockedUids.toSet()
+            val blocked = user.blockedUids.toSet() + allBlockedPeerIds.value
             val candidates = onlineProfiles.value.filter { candidate ->
                 candidate.userId !in blocked &&
                     candidate.freeNow &&
                     (user.preferredGender == "ALL" || candidate.gender == user.preferredGender) &&
-                    (user.preferredLanguage == "Sobai" || candidate.ownLanguage == user.preferredLanguage) &&
+                    isLanguageMatch(user.preferredLanguage, candidate.ownLanguage) &&
                     ((wantVideo && candidate.videoEnabled) || (!wantVideo && candidate.audioEnabled))
             }
             val ranked = aiRepo.rankMatchesWithAi(user, candidates, aiCallLanguageHistory)
@@ -317,22 +373,26 @@ class KothaViewModel(
             if (chosen != null) {
                 beginCallWithPeer(chosen, wantVideo, isAiPartner = false, isSubscriber = isSub)
             } else {
-                val aiPeer = buildAiPracticePartner(user)
+                val aiPeer = buildAiPracticePartner(user, blocked)
                 beginCallWithPeer(aiPeer, wantVideo, isAiPartner = true, isSubscriber = isSub)
             }
         }
     }
 
-    fun startDirectCallWithFriend(user: UserPrivate, peer: PublicProfile, isVideo: Boolean) {
+    fun startDirectCallWithFriend(user: UserPrivate, peer: PublicProfile, isVideo: Boolean, strings: UiStrings) {
+        if (peer.userId in allBlockedPeerIds.value || peer.userId in user.blockedUids) {
+            _snackbarEvents.tryEmit(strings.conversationBlockedMsg)
+            return
+        }
         if (user.isBannedNow() || myReportsCount.value >= 3) {
-            _snackbarEvents.tryEmit("Account temporarily restricted")
+            _snackbarEvents.tryEmit(strings.accountRestrictedTitle)
             return
         }
         val isSub = user.isSubscriptionValidNow()
         if (!isSub) {
             val left = if (isVideo) user.totalVideoCallsAvailable() else user.totalAudioCallsAvailable()
             if (left <= 0L) {
-                _snackbarEvents.tryEmit("Free sesh, aro kotha bolte Subscribe nao")
+                _snackbarEvents.tryEmit(strings.freeCallsExhaustedMsg)
                 return
             }
             viewModelScope.launch { repo.consumeFreeTrialCall(user, isVideo) }
@@ -370,7 +430,7 @@ class KothaViewModel(
                     _activeCall.value = current.copy(
                         elapsedSeconds = nextSec,
                         showPostCallFriendPrompt = true,
-                        callEndedReason = "Free sesh, aro kotha bolte Subscribe nao"
+                        callEndedByFreeExhaustion = true
                     )
                     if (nextSec >= 15) aiCallLanguageHistory.add(current.peer.ownLanguage)
                     break
@@ -390,22 +450,22 @@ class KothaViewModel(
         if (!isSub) {
             val left = if (current.isVideoCall) user.totalVideoCallsAvailable() else user.totalAudioCallsAvailable()
             if (left <= 0L) {
-                endCallAndShowFriendPrompt("Free sesh, aro kotha bolte Subscribe nao")
+                endCallAndShowFriendPrompt(byFreeExhaustion = true)
                 return
             }
         }
         viewModelScope.launch {
             if (!isSub) repo.consumeFreeTrialCall(user, current.isVideoCall)
-            val blocked = user.blockedUids.toSet()
+            val blocked = user.blockedUids.toSet() + allBlockedPeerIds.value
             val candidates = onlineProfiles.value.filter { c ->
                 c.userId != current.peer.userId &&
                     c.userId !in blocked &&
                     c.freeNow &&
                     (user.preferredGender == "ALL" || c.gender == user.preferredGender) &&
-                    (user.preferredLanguage == "Sobai" || c.ownLanguage == user.preferredLanguage)
+                    isLanguageMatch(user.preferredLanguage, c.ownLanguage)
             }
             val nextPeer = aiRepo.rankMatchesWithAi(user, candidates, aiCallLanguageHistory).firstOrNull()
-                ?: buildAiPracticePartner(user, excludeId = current.peer.userId)
+                ?: buildAiPracticePartner(user, blocked, excludeId = current.peer.userId)
             beginCallWithPeer(
                 peer = nextPeer,
                 isVideo = current.isVideoCall,
@@ -415,20 +475,20 @@ class KothaViewModel(
         }
     }
 
-    fun requestFriendInCall() {
+    fun requestFriendInCall(strings: UiStrings) {
         val current = _activeCall.value ?: return
         _activeCall.value = current.copy(
             friendRequestedByMe = true,
             peerAcceptedFriend = current.isAiPartner
         )
         if (current.isAiPartner) {
-            _snackbarEvents.tryEmit("${current.peer.displayName} also wants to be friends!")
+            _snackbarEvents.tryEmit(strings.friendRequestAcceptedAiFormat(current.peer.displayName))
         } else {
-            _snackbarEvents.tryEmit("Friend request sent! Wait for mutual YES.")
+            _snackbarEvents.tryEmit(strings.friendRequestSentMsg)
         }
     }
 
-    fun endCallAndShowFriendPrompt(reason: String? = null) {
+    fun endCallAndShowFriendPrompt(byFreeExhaustion: Boolean = false) {
         timerJob?.cancel()
         val current = _activeCall.value ?: return
         val talkedMins = (current.elapsedSeconds / 60L).coerceAtLeast(if (current.elapsedSeconds >= 15) 1L else 0L)
@@ -437,17 +497,28 @@ class KothaViewModel(
         }
         _activeCall.value = current.copy(
             showPostCallFriendPrompt = true,
-            callEndedReason = reason
+            callEndedByFreeExhaustion = byFreeExhaustion
         )
     }
 
-    fun respondToFriendPrompt(user: UserPrivate, accept: Boolean, onFriendOpened: (String) -> Unit) {
+    fun respondToFriendPrompt(
+        user: UserPrivate,
+        accept: Boolean,
+        strings: UiStrings,
+        onFriendOpened: (String) -> Unit
+    ) {
         val current = _activeCall.value ?: return
         _activeCall.value = null
         timerJob?.cancel()
         if (!accept) {
             viewModelScope.launch {
-                repo.blockUser(user, current.peer.userId)
+                repo.blockUser(
+                    currentUser = user,
+                    targetUid = current.peer.userId,
+                    targetName = current.peer.displayName,
+                    targetAvatar = current.peer.avatarUrl,
+                    targetCountry = current.peer.country
+                )
             }
             return
         }
@@ -455,12 +526,12 @@ class KothaViewModel(
             viewModelScope.launch {
                 val res = repo.ensureFriendshipAccepted(user, current.peer)
                 res.onSuccess { friendshipId ->
-                    _snackbarEvents.tryEmit("You are now friends with ${current.peer.displayName}!")
+                    _snackbarEvents.tryEmit(strings.nowFriendsFormat(current.peer.displayName))
                     onFriendOpened(friendshipId)
                 }
             }
         } else {
-            _snackbarEvents.tryEmit("Waiting for ${current.peer.displayName} to accept Friend Banabe?")
+            _snackbarEvents.tryEmit(strings.waitingFriendAcceptFormat(current.peer.displayName))
         }
     }
 
@@ -485,10 +556,10 @@ class KothaViewModel(
         _activeCall.value = _activeCall.value?.copy(voiceFilter = filter)
     }
 
-    fun sendGiftInCall(user: UserPrivate, gift: GiftItem) {
+    fun sendGiftInCall(user: UserPrivate, gift: GiftItem, strings: UiStrings) {
         val current = _activeCall.value ?: return
         if (user.coinBalance < gift.coinCost) {
-            _snackbarEvents.tryEmit("Not enough coins! Buy a Coin Package first.")
+            _snackbarEvents.tryEmit(strings.notEnoughCoinsMsg)
             return
         }
         viewModelScope.launch {
@@ -498,7 +569,7 @@ class KothaViewModel(
                 delay(2600L)
                 _activeCall.value = _activeCall.value?.copy(activeGiftAnimation = null)
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Gift failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
@@ -526,19 +597,20 @@ class KothaViewModel(
         text: String,
         audioDurationSec: Long = 0L,
         photoUri: String = "",
-        privatePhoto: Boolean = false
+        privatePhoto: Boolean = false,
+        strings: UiStrings
     ) {
-        if (friendship.status == "BLOCKED") {
-            _snackbarEvents.tryEmit("This conversation is blocked")
+        val peerId = friendship.peerIdFor(currentUserId)
+        if (friendship.status == "BLOCKED" || peerId in allBlockedPeerIds.value || peerId in user.blockedUids) {
+            _snackbarEvents.tryEmit(strings.conversationBlockedMsg)
             return
         }
         val isSub = user.isSubscriptionValidNow()
         val usedFree = friendship.myFreeMsgCount(currentUserId)
         if (!isSub && usedFree >= 10L) {
-            _snackbarEvents.tryEmit("Subscribe Nao, Unlimited Chat Koro")
+            _snackbarEvents.tryEmit(strings.freeChatLimitReached)
             return
         }
-        val peerId = friendship.peerIdFor(currentUserId)
         val peerName = friendship.peerNameFor(currentUserId)
         val peerLang = onlineProfiles.value.firstOrNull { it.userId == peerId }?.ownLanguage
             ?: inferPartnerLanguage(peerId)
@@ -561,7 +633,7 @@ class KothaViewModel(
                 incrementFreeCount = !isSub
             )
             res.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Failed to send message")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
             if (res.isSuccess && peerId.startsWith("ai_partner_")) {
                 val promptInput = when (messageType) {
@@ -595,26 +667,50 @@ class KothaViewModel(
         }
     }
 
-    fun addFriendFromProfile(user: UserPrivate, peer: PublicProfile, onDone: (String) -> Unit) {
+    fun addFriendFromProfile(user: UserPrivate, peer: PublicProfile, strings: UiStrings, onDone: (String) -> Unit) {
+        if (peer.userId in allBlockedPeerIds.value || peer.userId in user.blockedUids) {
+            _snackbarEvents.tryEmit(strings.conversationBlockedMsg)
+            return
+        }
         viewModelScope.launch {
             val res = repo.ensureFriendshipAccepted(user, peer)
             res.onSuccess { id ->
-                _snackbarEvents.tryEmit("Added ${peer.displayName} as Friend")
+                _snackbarEvents.tryEmit(strings.addedFriendFormat(peer.displayName))
                 onDone(id)
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Could not add friend")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
 
-    fun blockUser(user: UserPrivate, targetUid: String, friendshipId: String? = null, onDone: () -> Unit = {}) {
+    fun blockUser(
+        user: UserPrivate,
+        targetUid: String,
+        targetName: String = "",
+        targetAvatar: String = "",
+        targetCountry: String = "",
+        friendshipId: String? = null,
+        strings: UiStrings,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            val res = repo.blockUser(user, targetUid, friendshipId)
+            val res = repo.blockUser(user, targetUid, targetName, targetAvatar, targetCountry, friendshipId)
             res.onSuccess {
-                _snackbarEvents.tryEmit("User blocked")
+                _snackbarEvents.tryEmit(strings.userBlockedMsg)
                 onDone()
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Block failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
+            }
+        }
+    }
+
+    fun unblockUser(user: UserPrivate, targetUid: String, strings: UiStrings) {
+        viewModelScope.launch {
+            val res = repo.unblockUser(user, targetUid)
+            res.onSuccess {
+                _snackbarEvents.tryEmit(strings.userUnblockedMsg)
+            }.onFailure {
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
@@ -624,53 +720,127 @@ class KothaViewModel(
         reportedUserName: String,
         reason: String,
         source: String,
+        strings: UiStrings,
         chatExcerpt: String = ""
     ) {
         viewModelScope.launch {
             val res = repo.submitReport(reportedUserId, reportedUserName, reason, source, chatExcerpt)
             res.onSuccess {
-                _snackbarEvents.tryEmit("Report submitted. Admin will review only the reported evidence.")
+                _snackbarEvents.tryEmit(strings.reportSubmittedMsg)
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Report failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
 
-    fun buyCoins(user: UserPrivate, pkg: CoinPackage, finalPrice: Int, method: PaymentMethod) {
+    fun buyCoinsInstant(
+        user: UserPrivate,
+        pkg: CoinPackage,
+        finalPrice: Int,
+        method: PaymentMethod,
+        channel: String,
+        strings: UiStrings,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             _busy.value = true
-            val res = repo.purchaseCoinPackage(user, pkg, finalPrice, method, user.isTopTalkerDiscountEligible())
+            val res = repo.purchaseCoinPackageInstant(user, pkg, finalPrice, method, channel, user.isTopTalkerDiscountEligible())
             _busy.value = false
-            res.onSuccess { _snackbarEvents.tryEmit("+${pkg.coins} Coins added! Valid for ${pkg.validityDays} days.") }
-                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: "Purchase failed") }
+            res.onSuccess {
+                _snackbarEvents.tryEmit(strings.coinAddedSuccessFormat(pkg.coins, pkg.validityDays))
+                onDone()
+            }.onFailure {
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
+            }
         }
     }
 
-    fun buySubscription(user: UserPrivate, pkg: SubscribePackage, finalPrice: Int, method: PaymentMethod) {
+    fun buySubscriptionInstant(
+        user: UserPrivate,
+        pkg: SubscribePackage,
+        finalPrice: Int,
+        method: PaymentMethod,
+        channel: String,
+        strings: UiStrings,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             _busy.value = true
-            val res = repo.purchaseSubscribePackage(user, pkg, finalPrice, method, user.isTopTalkerDiscountEligible())
+            val res = repo.purchaseSubscribePackageInstant(user, pkg, finalPrice, method, channel, user.isTopTalkerDiscountEligible())
             _busy.value = false
-            res.onSuccess { _snackbarEvents.tryEmit("VIP Subscribe active for ${pkg.days} days!") }
-                .onFailure { _snackbarEvents.tryEmit(it.localizedMessage ?: "Subscription failed") }
+            res.onSuccess {
+                _snackbarEvents.tryEmit(strings.vipActiveSuccessFormat(pkg.days))
+                onDone()
+            }.onFailure {
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
+            }
         }
     }
 
-    fun cancelSubscription() {
+    fun submitPersonalPaymentRequest(
+        user: UserPrivate,
+        kind: String,
+        packageId: String,
+        packageName: String,
+        amountTaka: Int,
+        coinsAdded: Int,
+        validityDays: Int,
+        method: PaymentMethod,
+        trxId: String,
+        senderNumber: String,
+        strings: UiStrings,
+        onDone: () -> Unit = {}
+    ) {
+        if (trxId.isBlank() || senderNumber.isBlank()) {
+            _snackbarEvents.tryEmit(strings.fillPaymentFieldsError)
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val res = repo.submitPersonalPaymentRequest(
+                user = user,
+                kind = kind,
+                packageId = packageId,
+                packageName = packageName,
+                amountTaka = amountTaka,
+                coinsAdded = coinsAdded,
+                validityDays = validityDays,
+                method = method,
+                trxId = trxId,
+                senderNumber = senderNumber,
+                discountApplied = user.isTopTalkerDiscountEligible()
+            )
+            _busy.value = false
+            res.onSuccess {
+                _snackbarEvents.tryEmit(strings.paymentPendingStatus)
+                onDone()
+            }.onFailure {
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
+            }
+        }
+    }
+
+    fun cancelSubscription(strings: UiStrings) {
         viewModelScope.launch {
             repo.cancelSubscription()
-                .onSuccess { _snackbarEvents.tryEmit("Subscription cancelled. Active until expiry date.") }
+                .onSuccess { _snackbarEvents.tryEmit(strings.subscriptionCancelledMsg) }
         }
     }
 
     fun submitVerification(
         user: UserPrivate,
         docType: String,
-        docSummary: String,
+        docFullName: String,
+        nidLast4: String,
         docBitmap: Bitmap?,
-        selfieBitmap: Bitmap,
+        selfieBitmap: Bitmap?,
+        strings: UiStrings,
         onDone: () -> Unit
     ) {
+        if (docFullName.trim().isBlank() || !nidLast4.trim().matches(Regex("^[0-9]{4}$")) || docBitmap == null || selfieBitmap == null) {
+            _snackbarEvents.tryEmit(strings.pleaseFillAllFields)
+            return
+        }
         viewModelScope.launch {
             _busy.value = true
             val aiNote = aiRepo.analyzeVerification(
@@ -679,44 +849,71 @@ class KothaViewModel(
                 docType = docType,
                 docBitmap = docBitmap,
                 selfieBitmap = selfieBitmap
-            ).getOrElse { "Submitted for manual Admin/Moderator review." }
-            val res = repo.submitVerification(user, docType, docSummary, aiNote)
+            ).getOrElse { "Submitted for Admin/Moderator review." }
+            val res = repo.submitVerification(
+                user = user,
+                docType = docType,
+                docFullName = docFullName.trim(),
+                nidLast4 = nidLast4.trim(),
+                docBitmap = docBitmap,
+                selfieBitmap = selfieBitmap,
+                aiAssessment = aiNote
+            )
             _busy.value = false
             res.onSuccess {
-                _snackbarEvents.tryEmit("Verification submitted! Approval within 24 hours.")
+                _snackbarEvents.tryEmit(strings.verificationSubmittedMsg)
                 onDone()
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Verification failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
 
-    fun submitWithdraw(user: UserPrivate, amountTaka: Long, method: WithdrawMethod, accountDetail: String) {
+    fun submitWithdraw(
+        user: UserPrivate,
+        config: AppConfig,
+        amountTaka: Long,
+        method: WithdrawMethod,
+        accountDetail: String,
+        strings: UiStrings
+    ) {
         if (!user.verified) {
-            _snackbarEvents.tryEmit("Taka tulte hole age Verify koro")
+            _snackbarEvents.tryEmit(strings.verifyBeforeWithdrawTitle)
             return
         }
-        if (user.phoneNumber.isBlank() && !method.isForeign) {
-            _snackbarEvents.tryEmit("Add your Phone Number in Edit Profile before domestic withdraw")
+        if (user.withdrawBalanceTaka < 1000L || amountTaka < 1000L) {
+            _snackbarEvents.tryEmit(strings.minWithdrawRequiredMsg)
             return
         }
-        if (amountTaka < 1000L) {
-            _snackbarEvents.tryEmit("Minimum withdraw is 1000 Taka")
+        if (user.withdrawBalanceTaka < amountTaka) {
+            _snackbarEvents.tryEmit(strings.insufficientWithdrawBalanceMsg)
             return
         }
+        if (accountDetail.trim().length < 3) {
+            _snackbarEvents.tryEmit(strings.enterValidAccountMsg)
+            return
+        }
+        val feePercent = config.feePercentFor(method)
+        val feeTaka = ((amountTaka.toDouble() * feePercent) / 100.0).roundToLong().coerceAtLeast(0L)
+        val netTaka = (amountTaka - feeTaka).coerceAtLeast(0L)
+
         viewModelScope.launch {
             _busy.value = true
-            val res = repo.requestWithdraw(user, amountTaka, method, accountDetail)
+            val res = repo.requestWithdraw(user, amountTaka, feePercent, feeTaka, netTaka, method, accountDetail)
             _busy.value = false
             res.onSuccess {
-                _snackbarEvents.tryEmit("Withdraw Pending! Amount locked until Main Admin sends money.")
+                _snackbarEvents.tryEmit(strings.withdrawPendingSuccessMsg)
             }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: "Withdraw failed")
+                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
             }
         }
     }
 
-    private fun buildAiPracticePartner(user: UserPrivate, excludeId: String? = null): PublicProfile {
+    private fun buildAiPracticePartner(
+        user: UserPrivate,
+        blocked: Set<String>,
+        excludeId: String? = null
+    ): PublicProfile {
         val pool = listOf(
             PublicProfile(
                 userId = "ai_partner_ananya",
@@ -724,7 +921,7 @@ class KothaViewModel(
                 age = 22,
                 gender = "FEMALE",
                 country = "Bangladesh",
-                aboutMe = "Love music, books, and practicing languages on Kotha!",
+                aboutMe = "Love music, books, and practicing languages on BaatKiya!",
                 ownLanguage = "Bangla",
                 online = true,
                 freeNow = true,
@@ -768,23 +965,22 @@ class KothaViewModel(
             )
         ).filter { c ->
             c.userId != excludeId &&
-                c.userId !in user.blockedUids &&
+                c.userId !in blocked &&
                 (user.preferredGender == "ALL" || c.gender == user.preferredGender) &&
-                (user.preferredLanguage == "Sobai" || c.ownLanguage == user.preferredLanguage)
+                isLanguageMatch(user.preferredLanguage, c.ownLanguage)
         }
-        val selected = pool.firstOrNull() ?: PublicProfile(
+        return pool.firstOrNull() ?: PublicProfile(
             userId = "ai_partner_sara",
             displayName = "Sara (AI Partner)",
             age = 22,
             gender = if (user.preferredGender == "MALE") "MALE" else "FEMALE",
             country = "Global",
-            aboutMe = "Ready to talk in ${if (user.preferredLanguage == "Sobai") user.ownLanguage else user.preferredLanguage}!",
-            ownLanguage = if (user.preferredLanguage == "Sobai") KothaConstants.ELEVEN_LANGUAGES.first() else user.preferredLanguage,
+            aboutMe = "Ready to talk in ${if (user.preferredLanguage == "Everyone" || user.preferredLanguage == "Sobai") user.ownLanguage else user.preferredLanguage}!",
+            ownLanguage = if (user.preferredLanguage == "Everyone" || user.preferredLanguage == "Sobai") KothaConstants.ELEVEN_LANGUAGES.first() else user.preferredLanguage,
             online = true,
             freeNow = true,
             verified = true
         )
-        return selected
     }
 
     private fun inferPartnerLanguage(peerId: String): String = when (peerId) {

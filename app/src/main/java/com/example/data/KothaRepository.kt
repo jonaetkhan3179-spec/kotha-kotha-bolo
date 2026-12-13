@@ -1,18 +1,23 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.util.Base64
 import com.example.R
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
 import com.example.model.AppConfig
+import com.example.model.BlockedLink
 import com.example.model.ChatMessage
 import com.example.model.CoinPackage
 import com.example.model.Friendship
 import com.example.model.GiftItem
 import com.example.model.GiftTransaction
 import com.example.model.PaymentMethod
+import com.example.model.PaymentRequest
 import com.example.model.PublicProfile
 import com.example.model.SubscribePackage
+import com.example.model.UserNotification
 import com.example.model.UserPrivate
 import com.example.model.WithdrawMethod
 import com.example.model.WithdrawRequest
@@ -30,6 +35,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -122,6 +128,33 @@ class KothaRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeMyBlockedLinks(uid: String): Flow<List<BlockedLink>> = flow {
+        val path = "blocked_links"
+        emitAll(
+            db.collection("blocked_links")
+                .whereEqualTo("blockerId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BlockedLink::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
+    }
+
+    fun observeBlockedByLinks(uid: String): Flow<List<BlockedLink>> = flow {
+        val path = "blocked_links"
+        emitAll(
+            db.collection("blocked_links")
+                .whereEqualTo("blockedId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(BlockedLink::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
+    }
+
     fun observeMyReportsCount(uid: String): Flow<Int> = flow {
         val path = "reports"
         emitAll(
@@ -141,6 +174,34 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(WithdrawRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
+    }
+
+    fun observeMyPaymentRequests(uid: String): Flow<List<PaymentRequest>> = flow {
+        val path = "payment_requests"
+        emitAll(
+            db.collection("payment_requests")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
+    }
+
+    fun observeMyNotifications(uid: String): Flow<List<UserNotification>> = flow {
+        val path = "notifications"
+        emitAll(
+            db.collection("notifications")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(UserNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
                 }
                 .handleStreamError(uid, path, OperationType.LIST)
@@ -172,6 +233,20 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 }
                 .handleStreamError(uid, path, OperationType.LIST)
         )
+    }
+
+    suspend fun markNotificationRead(notifId: String): Result<Unit> {
+        return try {
+            db.collection("notifications").document(notifId)
+                .update("read", true)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "notifications/$notifId")
+            Result.failure(e)
+        }
     }
 
     suspend fun claimGiftEarnings(gift: GiftTransaction): Result<Unit> {
@@ -211,13 +286,14 @@ class KothaRepository(private val db: FirebaseFirestore) {
         gender: String,
         age: Int,
         dateOfBirth: String,
-        phoneNumber: String
+        phoneNumber: String,
+        initialAppLanguage: String
     ): Result<Unit> {
         var docPath = "users"
         return try {
             val uid = requireUserId()
             require(age in 18..110) { "Age must be 18 or older" }
-            val cleanName = displayName.trim().take(60).ifBlank { "Kotha User" }
+            val cleanName = displayName.trim().take(60).ifBlank { "BaatKiya User" }
             val today = currentDateString()
             val batch = db.batch()
             val userRef = db.collection("users").document(uid)
@@ -234,15 +310,15 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "dateOfBirth" to dateOfBirth.take(30),
                 "country" to "Bangladesh",
                 "avatarUrl" to avatarUrl.take(500),
-                "aboutMe" to "Hi! Let's talk and make friends on Kotha.",
+                "aboutMe" to "Hi! Let's talk and make friends on BaatKiya - Video Chat.",
                 "preferredGender" to "ALL",
-                "preferredLanguage" to "Sobai",
+                "preferredLanguage" to "Everyone",
                 "ownLanguage" to "Bangla",
                 "audioEnabled" to true,
                 "videoEnabled" to true,
                 "freeNow" to true,
                 "settingsCompleted" to false,
-                "appLanguage" to "EN",
+                "appLanguage" to (if (initialAppLanguage == "BN") "BN" else "EN"),
                 "autoTranslationEnabled" to true,
                 "notificationsEnabled" to true,
                 "darkMode" to false,
@@ -261,6 +337,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "subscriptionCancelled" to false,
                 "verified" to false,
                 "verificationStatus" to "NONE",
+                "verificationRejectReason" to "",
                 "topTalker" to false,
                 "withdrawBalanceTaka" to 0L,
                 "lockedWithdrawBalanceTaka" to 0L,
@@ -282,7 +359,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "gender" to gender,
                 "country" to "Bangladesh",
                 "avatarUrl" to avatarUrl.take(500),
-                "aboutMe" to "Hi! Let's talk and make friends on Kotha.",
+                "aboutMe" to "Hi! Let's talk and make friends on BaatKiya - Video Chat.",
                 "ownLanguage" to "Bangla",
                 "preferredGender" to "ALL",
                 "audioEnabled" to true,
@@ -350,7 +427,6 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 updates["updatedAt"] = FieldValue.serverTimestamp()
                 db.collection("users").document(uid).update(updates).await()
             }
-            // Keep public profile marked online
             db.collection("public_profiles").document(uid).update(
                 mapOf(
                     "online" to true,
@@ -359,6 +435,26 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 )
             ).await()
             Result.success(bonusCoinsAdded)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$uid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAppLanguageOnly(appLanguage: String): Result<Unit> {
+        val uid = requireUserId()
+        return try {
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "appLanguage" to (if (appLanguage == "BN") "BN" else "EN"),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -394,7 +490,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     "settingsCompleted" to true,
                     "darkMode" to darkMode,
                     "notificationsEnabled" to notificationsEnabled,
-                    "appLanguage" to appLanguage,
+                    "appLanguage" to (if (appLanguage == "BN") "BN" else "EN"),
                     "autoTranslationEnabled" to autoTranslationEnabled,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -526,11 +622,12 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun purchaseCoinPackage(
+    suspend fun purchaseCoinPackageInstant(
         user: UserPrivate,
         pkg: CoinPackage,
         finalPriceTaka: Int,
         method: PaymentMethod,
+        channel: String,
         discountApplied: Boolean
     ): Result<Unit> {
         val uid = requireUserId()
@@ -562,6 +659,9 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     "coinsAdded" to pkg.coins.toLong(),
                     "validityDays" to pkg.validityDays.toLong(),
                     "paymentMethod" to method.code,
+                    "paymentChannel" to channel,
+                    "trxId" to "",
+                    "senderNumber" to "",
                     "discountApplied" to discountApplied,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
@@ -576,11 +676,12 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun purchaseSubscribePackage(
+    suspend fun purchaseSubscribePackageInstant(
         user: UserPrivate,
         pkg: SubscribePackage,
         finalPriceTaka: Int,
         method: PaymentMethod,
+        channel: String,
         discountApplied: Boolean
     ): Result<Unit> {
         val uid = requireUserId()
@@ -611,6 +712,9 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     "coinsAdded" to 0L,
                     "validityDays" to pkg.days.toLong(),
                     "paymentMethod" to method.code,
+                    "paymentChannel" to channel,
+                    "trxId" to "",
+                    "senderNumber" to "",
                     "discountApplied" to discountApplied,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
@@ -621,6 +725,52 @@ class KothaRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "transactions")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitPersonalPaymentRequest(
+        user: UserPrivate,
+        kind: String,
+        packageId: String,
+        packageName: String,
+        amountTaka: Int,
+        coinsAdded: Int,
+        validityDays: Int,
+        method: PaymentMethod,
+        trxId: String,
+        senderNumber: String,
+        discountApplied: Boolean
+    ): Result<Unit> {
+        val uid = requireUserId()
+        return try {
+            db.collection("payment_requests").document().set(
+                mapOf(
+                    "userId" to uid,
+                    "userName" to user.displayName.take(60),
+                    "kind" to kind,
+                    "packageId" to packageId,
+                    "packageName" to packageName.take(80),
+                    "amountTaka" to amountTaka.toLong(),
+                    "coinsAdded" to coinsAdded.toLong(),
+                    "validityDays" to validityDays.toLong(),
+                    "paymentMethod" to method.code,
+                    "paymentChannel" to "PERSONAL",
+                    "trxId" to trxId.trim().take(80),
+                    "senderNumber" to senderNumber.trim().take(40),
+                    "discountApplied" to discountApplied,
+                    "status" to "PENDING",
+                    "rejectReason" to "",
+                    "reviewedBy" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "payment_requests")
             Result.failure(e)
         }
     }
@@ -649,7 +799,6 @@ class KothaRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         return try {
             require(sender.coinBalance >= gift.coinCost) { "Not enough coins" }
-            // 1 Coin ~ 1 Taka equivalent value; Receiver gets 40%, Owner gets 60%
             val receiverTaka = (gift.coinCost * 40L) / 100L
             val ownerTaka = gift.coinCost - receiverTaka
             val giftRef = db.collection("gift_transactions").document()
@@ -712,7 +861,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                         "userAFreeMsgCount" to 0L,
                         "userBFreeMsgCount" to 0L,
                         "status" to "ACCEPTED",
-                        "lastMessage" to "Say hi to your new friend!",
+                        "lastMessage" to "",
                         "lastMessageAt" to FieldValue.serverTimestamp(),
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -777,7 +926,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 )
             )
             val preview = when (messageType) {
-                "VOICE" -> "Voice message (${audioDurationSec}s)"
+                "VOICE" -> "Voice (${audioDurationSec}s)"
                 "PHOTO" -> if (privatePhoto) "Private Photo" else "Photo"
                 else -> text.take(80)
             }
@@ -801,8 +950,16 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun blockUser(currentUser: UserPrivate, targetUid: String, friendshipId: String? = null): Result<Unit> {
+    suspend fun blockUser(
+        currentUser: UserPrivate,
+        targetUid: String,
+        targetName: String = "",
+        targetAvatar: String = "",
+        targetCountry: String = "",
+        friendshipId: String? = null
+    ): Result<Unit> {
         val uid = requireUserId()
+        if (targetUid == uid) return Result.success(Unit)
         return try {
             val batch = db.batch()
             val newBlocked = (currentUser.blockedUids + targetUid).distinct().take(200)
@@ -810,6 +967,20 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 db.collection("users").document(uid),
                 mapOf("blockedUids" to newBlocked, "updatedAt" to FieldValue.serverTimestamp())
             )
+            if (!targetUid.startsWith("ai_partner_")) {
+                val safeLinkId = "${uid}_${targetUid}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                batch.set(
+                    db.collection("blocked_links").document(safeLinkId),
+                    mapOf(
+                        "blockerId" to uid,
+                        "blockedId" to targetUid,
+                        "blockedName" to targetName.ifBlank { targetUid.take(12) }.take(60),
+                        "blockedAvatar" to targetAvatar.take(500),
+                        "blockedCountry" to targetCountry.take(60),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
             if (!friendshipId.isNullOrBlank()) {
                 batch.update(
                     db.collection("friendships").document(friendshipId),
@@ -822,6 +993,36 @@ class KothaRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, "users/$uid")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unblockUser(currentUser: UserPrivate, targetUid: String): Result<Unit> {
+        val uid = requireUserId()
+        return try {
+            val batch = db.batch()
+            val remaining = currentUser.blockedUids.filterNot { it == targetUid }
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf("blockedUids" to remaining, "updatedAt" to FieldValue.serverTimestamp())
+            )
+            val safeLinkId = "${uid}_${targetUid}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            batch.delete(db.collection("blocked_links").document(safeLinkId))
+            val (idA, idB) = if (uid < targetUid) uid to targetUid else targetUid to uid
+            val friendshipId = "${idA}_${idB}"
+            val fSnap = db.collection("friendships").document(friendshipId).get().await()
+            if (fSnap.exists() && fSnap.getString("status") == "BLOCKED") {
+                batch.update(
+                    db.collection("friendships").document(friendshipId),
+                    mapOf("status" to "ACCEPTED", "updatedAt" to FieldValue.serverTimestamp())
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "blocked_links/${uid}_$targetUid")
             Result.failure(e)
         }
     }
@@ -860,23 +1061,34 @@ class KothaRepository(private val db: FirebaseFirestore) {
     suspend fun submitVerification(
         user: UserPrivate,
         docType: String,
-        docSummary: String,
+        docFullName: String,
+        nidLast4: String,
+        docBitmap: Bitmap,
+        selfieBitmap: Bitmap,
         aiAssessment: String
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
+            val docBase64 = bitmapToDataUrl(docBitmap, maxDim = 720, quality = 60)
+            val selfieBase64 = bitmapToDataUrl(selfieBitmap, maxDim = 640, quality = 60)
             val batch = db.batch()
             batch.set(
                 db.collection("verifications").document(),
                 mapOf(
                     "userId" to uid,
                     "userName" to user.displayName.take(60),
+                    "profileAvatar" to user.avatarUrl.take(500),
                     "age" to user.age,
                     "docType" to docType,
-                    "docSummary" to docSummary.take(500),
+                    "docFullName" to docFullName.trim().take(80),
+                    "nidLast4" to nidLast4.trim().take(4),
+                    "docSummary" to "$docType • ${docFullName.trim()} • ****${nidLast4.trim()}".take(500),
+                    "docPhotoBase64" to docBase64,
+                    "selfiePhotoBase64" to selfieBase64,
                     "selfieCaptured" to true,
                     "aiAssessment" to aiAssessment.take(1000),
                     "status" to "PENDING",
+                    "rejectReason" to "",
                     "reviewedBy" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -884,7 +1096,11 @@ class KothaRepository(private val db: FirebaseFirestore) {
             )
             batch.update(
                 db.collection("users").document(uid),
-                mapOf("verificationStatus" to "PENDING", "updatedAt" to FieldValue.serverTimestamp())
+                mapOf(
+                    "verificationStatus" to "PENDING",
+                    "verificationRejectReason" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
             )
             batch.commit().await()
             Result.success(Unit)
@@ -899,12 +1115,15 @@ class KothaRepository(private val db: FirebaseFirestore) {
     suspend fun requestWithdraw(
         user: UserPrivate,
         amountTaka: Long,
+        feePercent: Double,
+        feeTaka: Long,
+        netAmountTaka: Long,
         method: WithdrawMethod,
         accountDetail: String
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
-            require(user.verified) { "Taka tulte hole age Verify koro" }
+            require(user.verified) { "Account verification required" }
             require(amountTaka >= 1000L) { "Minimum withdraw is 1000 Taka" }
             require(user.withdrawBalanceTaka >= amountTaka) { "Insufficient withdraw balance" }
             val batch = db.batch()
@@ -922,6 +1141,9 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     "userId" to uid,
                     "userName" to user.displayName.take(60),
                     "amountTaka" to amountTaka,
+                    "feePercent" to feePercent,
+                    "feeTaka" to feeTaka,
+                    "netAmountTaka" to netAmountTaka,
                     "method" to method.code,
                     "accountDetail" to accountDetail.trim().take(120),
                     "status" to "PENDING",
@@ -937,6 +1159,26 @@ class KothaRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.WRITE, "withdraw_requests")
             Result.failure(e)
         }
+    }
+
+    private fun bitmapToDataUrl(bmp: Bitmap, maxDim: Int, quality: Int): String {
+        val w = bmp.width
+        val h = bmp.height
+        val scaled = if (w > maxDim || h > maxDim) {
+            val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+            Bitmap.createScaledBitmap(
+                bmp,
+                (w * ratio).toInt().coerceAtLeast(1),
+                (h * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            bmp
+        }
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        val bytes = baos.toByteArray()
+        return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
     private fun currentDateString(): String {

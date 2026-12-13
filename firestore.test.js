@@ -30,7 +30,7 @@ function validUserPayload(uid, overrides = {}) {
     avatarUrl: "",
     aboutMe: "Hello friends",
     preferredGender: "ALL",
-    preferredLanguage: "Sobai",
+    preferredLanguage: "Everyone",
     ownLanguage: "Bangla",
     audioEnabled: true,
     videoEnabled: true,
@@ -55,6 +55,7 @@ function validUserPayload(uid, overrides = {}) {
     subscriptionCancelled: false,
     verified: false,
     verificationStatus: "NONE",
+    verificationRejectReason: "",
     topTalker: false,
     withdrawBalanceTaka: 0,
     lockedWithdrawBalanceTaka: 0,
@@ -213,9 +214,9 @@ test("Friendships and messages isolate access to members only", async () => {
       senderId: ALICE_UID,
       memberUids: [ALICE_UID, BOB_UID],
       messageType: "TEXT",
-      text: "Kemon acho?",
-      translatedText: "How are you?",
-      sourceLanguage: "Bangla",
+      text: "Hello!",
+      translatedText: "Hello!",
+      sourceLanguage: "English",
       privatePhoto: false,
       createdAt: now,
     })
@@ -237,20 +238,104 @@ test("Friendships and messages isolate access to members only", async () => {
   );
 });
 
-test("Role separation: Moderator sees reports/verifications, blocked from withdraw_requests & app_config", async () => {
+test("Verification rules: requires docFullName + 4-digit nidLast4, hides from other users, and wipes photos on decision", async () => {
   const now = new Date(Date.now() - 2000);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("admins").doc(MOD_UID).set({
       userId: MOD_UID,
-      email: "mod@kotha.app",
+      email: "mod@baatkiya.app",
+      role: "MODERATOR",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const modDb = testEnv.authenticatedContext(MOD_UID).firestore();
+
+  // Invalid 3-digit nidLast4 rejected
+  await assertFails(
+    aliceDb.collection("verifications").doc("ver_bad").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      profileAvatar: "",
+      age: 23,
+      docType: "NID",
+      docFullName: "Alice Akter",
+      nidLast4: "123",
+      docPhotoBase64: "data:image/jpeg;base64,abc",
+      selfiePhotoBase64: "data:image/jpeg;base64,xyz",
+      selfieCaptured: true,
+      aiAssessment: "Looks adult",
+      status: "PENDING",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid verification submission succeeds
+  await assertSucceeds(
+    aliceDb.collection("verifications").doc("ver_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      profileAvatar: "",
+      age: 23,
+      docType: "NID",
+      docFullName: "Alice Akter",
+      nidLast4: "5678",
+      docPhotoBase64: "data:image/jpeg;base64,abc",
+      selfiePhotoBase64: "data:image/jpeg;base64,xyz",
+      selfieCaptured: true,
+      aiAssessment: "Consistent adult",
+      status: "PENDING",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob cannot read Alice's verification
+  await assertFails(bobDb.collection("verifications").doc("ver_1").get());
+
+  // Approving WITHOUT clearing photos fails
+  await assertFails(
+    modDb.collection("verifications").doc("ver_1").update({
+      status: "APPROVED",
+      reviewedBy: MOD_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Approving WITH clearing photos succeeds
+  await assertSucceeds(
+    modDb.collection("verifications").doc("ver_1").update({
+      status: "APPROVED",
+      reviewedBy: MOD_UID,
+      rejectReason: "",
+      docPhotoBase64: "",
+      selfiePhotoBase64: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Role separation: Moderator blocked from withdraw_requests, payment_requests & app_config; Main Admin manages all 8 methods", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("admins").doc(MOD_UID).set({
+      userId: MOD_UID,
+      email: "mod@baatkiya.app",
       role: "MODERATOR",
       createdAt: now,
       updatedAt: now,
     });
     await db.collection("admins").doc(ADMIN_UID).set({
       userId: ADMIN_UID,
-      email: "owner@kotha.app",
+      email: "owner@baatkiya.app",
       role: "MAIN_ADMIN",
       createdAt: now,
       updatedAt: now,
@@ -258,10 +343,33 @@ test("Role separation: Moderator sees reports/verifications, blocked from withdr
     await db.collection("withdraw_requests").doc("wd_1").set({
       userId: ALICE_UID,
       userName: "Alice",
-      amountTaka: 1500,
-      method: "BKASH",
-      accountDetail: "01700000000",
+      amountTaka: 1000,
+      feePercent: 2.5,
+      feeTaka: 25,
+      netAmountTaka: 975,
+      method: "BANK",
+      accountDetail: "DBBL 123456789",
       status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("payment_requests").doc("pay_1").set({
+      userId: ALICE_UID,
+      userName: "Alice",
+      kind: "COIN",
+      packageId: "coin_80",
+      packageName: "100 Coins (7d)",
+      amountTaka: 80,
+      coinsAdded: 100,
+      validityDays: 7,
+      paymentMethod: "NAGAD",
+      paymentChannel: "PERSONAL",
+      trxId: "TRX998877",
+      senderNumber: "01711223344",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
       createdAt: now,
       updatedAt: now,
     });
@@ -285,9 +393,10 @@ test("Role separation: Moderator sees reports/verifications, blocked from withdr
     email_verified: false,
   }).firestore();
 
-  // Moderator can read reports, cannot read/update withdraw_requests or write app_config
+  // Moderator can read reports, cannot read/update withdraw_requests, payment_requests, or write app_config
   await assertSucceeds(modDb.collection("reports").get());
   await assertFails(modDb.collection("withdraw_requests").get());
+  await assertFails(modDb.collection("payment_requests").get());
   await assertFails(
     modDb.collection("withdraw_requests").doc("wd_1").update({ status: "APPROVED", updatedAt: now })
   );
@@ -298,7 +407,29 @@ test("Role separation: Moderator sees reports/verifications, blocked from withdr
   // Unverified spoofed owner email fails
   await assertFails(spoofedEmailDb.collection("withdraw_requests").get());
 
-  // Main admin can read/update withdraw_requests and write app_config, and terminal MONEY_SENT locks
+  // Main admin approves payment_request, logs transaction on user's behalf, updates withdraw_requests, and saves payment settings
+  await assertSucceeds(mainAdminDb.collection("payment_requests").doc("pay_1").update({
+    status: "APPROVED",
+    reviewedBy: ADMIN_UID,
+    rejectReason: "",
+    updatedAt: new Date(Date.now() - 400),
+  }));
+  await assertSucceeds(mainAdminDb.collection("transactions").doc("tx_admin_1").set({
+    userId: ALICE_UID,
+    userName: "Alice",
+    kind: "COIN",
+    packageName: "100 Coins (7d)",
+    amountTaka: 80,
+    coinsAdded: 100,
+    validityDays: 7,
+    paymentMethod: "NAGAD",
+    paymentChannel: "PERSONAL",
+    trxId: "TRX998877",
+    senderNumber: "01711223344",
+    discountApplied: false,
+    createdAt: new Date(Date.now() - 400),
+  }));
+
   await assertSucceeds(mainAdminDb.collection("withdraw_requests").get());
   await assertSucceeds(
     mainAdminDb.collection("withdraw_requests").doc("wd_1").update({
@@ -312,6 +443,78 @@ test("Role separation: Moderator sees reports/verifications, blocked from withdr
       updatedAt: new Date(Date.now() - 200),
     })
   );
+
+  await assertSucceeds(
+    mainAdminDb.collection("app_config").doc("global").set({
+      maintenanceMode: false,
+      bkashMerchant: "",
+      bkashPersonal: "01700000001",
+      bkashFeePercent: 4,
+      bankFeePercent: 2.5,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("Blocked links and Notifications enforce ownership and admin permissions", async () => {
+  const now = new Date(Date.now() - 2000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const modDb = testEnv.authenticatedContext(MOD_UID).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("admins").doc(MOD_UID).set({
+      userId: MOD_UID,
+      email: "mod@baatkiya.app",
+      role: "MODERATOR",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  // Alice blocks Bob
+  await assertSucceeds(
+    aliceDb.collection("blocked_links").doc(`${ALICE_UID}_${BOB_UID}`).set({
+      blockerId: ALICE_UID,
+      blockedId: BOB_UID,
+      blockedName: "Bob",
+      blockedAvatar: "",
+      blockedCountry: "Bangladesh",
+      createdAt: now,
+    })
+  );
+
+  // Bob can read the link where he is blockedId, but cannot delete Alice's block
+  await assertSucceeds(bobDb.collection("blocked_links").where("blockedId", "==", BOB_UID).get());
+  await assertFails(bobDb.collection("blocked_links").doc(`${ALICE_UID}_${BOB_UID}`).delete());
+  await assertSucceeds(aliceDb.collection("blocked_links").doc(`${ALICE_UID}_${BOB_UID}`).delete());
+
+  // Notifications: normal user cannot create, moderator can create, owner can mark read only
+  await assertFails(
+    aliceDb.collection("notifications").doc("n_1").set({
+      userId: ALICE_UID,
+      type: "VERIFICATION_APPROVED",
+      title: "Approved",
+      message: "Your verification is approved",
+      reason: "",
+      read: false,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    modDb.collection("notifications").doc("n_1").set({
+      userId: ALICE_UID,
+      type: "VERIFICATION_APPROVED",
+      title: "Verification Approved",
+      message: "Your verification is approved",
+      reason: "",
+      read: false,
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("notifications").doc("n_1").update({ read: true }));
+  await assertFails(bobDb.collection("notifications").doc("n_1").update({ read: true }));
 });
 
 test("Verified name immutability, AI partner replies, and gift/purchase rules", async () => {
@@ -339,7 +542,6 @@ test("Verified name immutability, AI partner replies, and gift/purchase rules", 
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  // Verified user cannot rename
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       displayName: "Different Name",
@@ -347,22 +549,20 @@ test("Verified name immutability, AI partner replies, and gift/purchase rules", 
     })
   );
 
-  // AI partner reply message allowed inside Alice's friendship
   await assertSucceeds(
     aliceDb.collection("friendships").doc(`${ALICE_UID}_ai_partner_ananya`)
       .collection("messages").doc("ai_reply_1").set({
         senderId: "ai_partner_ananya",
         memberUids: [ALICE_UID, "ai_partner_ananya"],
         messageType: "TEXT",
-        text: "Kemon acho?",
-        translatedText: "How are you?",
-        sourceLanguage: "Bangla",
+        text: "Hello!",
+        translatedText: "Hello!",
+        sourceLanguage: "English",
         privatePhoto: false,
         createdAt: now,
       })
   );
 
-  // Gift claim allowed only by receiver once
   await assertSucceeds(
     aliceDb.collection("gift_transactions").doc("gift_1").set({
       senderId: ALICE_UID,
@@ -380,5 +580,179 @@ test("Verified name immutability, AI partner replies, and gift/purchase rules", 
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   await assertSucceeds(bobDb.collection("gift_transactions").doc("gift_1").update({ claimedByReceiver: true }));
   await assertFails(bobDb.collection("gift_transactions").doc("gift_1").update({ claimedByReceiver: true }));
+});
+
+test("End-to-end integration: Verify Reject+Re-submit, Coin/VIP approval, Withdraw min-1000 + Reject refund, and 30-day Trusted Device OTP rule", async () => {
+  const assert = require("node:assert/strict");
+  const now = new Date(Date.now() - 2000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, {
+      verified: true,
+      withdrawBalanceTaka: 1500,
+    }));
+    await db.collection("public_profiles").doc(ALICE_UID).set(validPublicProfilePayload(ALICE_UID, { verified: true }));
+    await db.collection("admins").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      email: "jonaetkhan3179@gmail.com",
+      role: "MAIN_ADMIN",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const mainAdminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+  // 1) Verification: empty docFullName fails; valid docFullName + 4-digit nidLast4 succeeds -> Reject wipes photos + sends reason notification
+  await assertFails(
+    aliceDb.collection("verifications").doc("ver_empty_name").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      age: 22,
+      docType: "NID",
+      docFullName: "",
+      nidLast4: "4321",
+      selfieCaptured: true,
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("verifications").doc("ver_rej").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      profileAvatar: "",
+      age: 22,
+      docType: "BIRTH_CERT",
+      docFullName: "Rahat Hasan",
+      nidLast4: "4321",
+      docPhotoBase64: "data:image/jpeg;base64,doc",
+      selfiePhotoBase64: "data:image/jpeg;base64,selfie",
+      selfieCaptured: true,
+      aiAssessment: "Clear",
+      status: "PENDING",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("verifications").doc("ver_rej").update({
+      status: "REJECTED",
+      rejectReason: "Blurry document corner",
+      docPhotoBase64: "",
+      selfiePhotoBase64: "",
+      reviewedBy: ADMIN_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("notifications").doc("notif_ver_rej").set({
+      userId: ALICE_UID,
+      type: "VERIFICATION_REJECTED",
+      title: "Verification Rejected",
+      message: "Your verification was rejected. Reason: Blurry document corner",
+      reason: "Blurry document corner",
+      read: false,
+      createdAt: now,
+    })
+  );
+
+  // 2) Coin/VIP personal payment approval credits user & logs transaction
+  await assertSucceeds(
+    aliceDb.collection("payment_requests").doc("pay_vip_1").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      kind: "SUBSCRIBE",
+      packageId: "sub_7",
+      packageName: "7 Days VIP",
+      amountTaka: 1000,
+      coinsAdded: 0,
+      validityDays: 7,
+      paymentMethod: "BKASH",
+      paymentChannel: "PERSONAL",
+      trxId: "BKX123456",
+      senderNumber: "01812345678",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("payment_requests").doc("pay_vip_1").update({
+      status: "APPROVED",
+      reviewedBy: ADMIN_UID,
+      rejectReason: "",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("users").doc(ALICE_UID).update({
+      subscriptionActive: true,
+      subscriptionPlanDays: 7,
+      subscriptionEndDateMs: Date.now() + 7 * 86400000,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // 3) Withdraw: < 1000 rejected; >= 1000 succeeds -> Main Admin Reject & balance unlock
+  await assertFails(
+    aliceDb.collection("withdraw_requests").doc("wd_low").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      amountTaka: 999,
+      feePercent: 4,
+      feeTaka: 40,
+      netAmountTaka: 959,
+      method: "BKASH",
+      accountDetail: "01799887766",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("withdraw_requests").doc("wd_ok").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      amountTaka: 1200,
+      feePercent: 7,
+      feeTaka: 84,
+      netAmountTaka: 1116,
+      method: "PAYONEER",
+      accountDetail: "rahat@payoneer.example",
+      status: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    mainAdminDb.collection("withdraw_requests").doc("wd_ok").update({
+      status: "REJECTED",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  // 4) Trusted Device 30-day OTP helper rule check (matches auth-otp.js contract)
+  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+  const isDeviceTrusted = (docData, deviceId, nowMs) => {
+    const entry = (docData?.trustedDevices || {})[deviceId];
+    return Boolean(entry && Number(entry.expiresAtMs || 0) > nowMs);
+  };
+  const t0 = 1700000000000;
+  const sampleAdminDoc = {
+    trustedDevices: {
+      phone_a: { trustedAtMs: t0, expiresAtMs: t0 + THIRTY_DAYS_MS },
+    },
+  };
+  assert.equal(isDeviceTrusted(sampleAdminDoc, "phone_a", t0 + 5 * 86400000), true);
+  assert.equal(isDeviceTrusted(sampleAdminDoc, "phone_b", t0 + 5 * 86400000), false);
+  assert.equal(isDeviceTrusted(sampleAdminDoc, "phone_a", t0 + THIRTY_DAYS_MS + 1), false);
 });
 

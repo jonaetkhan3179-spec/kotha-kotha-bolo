@@ -64,7 +64,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +118,7 @@ fun CallScreen(
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Section 9A: Silent screenshot & screen-record blocking in Video Call (no warning message)
+    // Silent screenshot & screen-record blocking during calls
     DisposableEffect(activity) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
@@ -186,7 +185,6 @@ fun CallScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Remote Peer Video / Clear from start (NO blur)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -207,29 +205,30 @@ fun CallScreen(
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(
-                text = "${callState.peer.country} • ${callState.peer.ownLanguage}",
+                text = "${callState.peer.country} • ${strings.languageDisplayName(callState.peer.ownLanguage)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.8f)
             )
             if (callState.isAiPartner) {
                 Spacer(Modifier.height(8.dp))
                 PillBadge(
-                    text = "AI Practice Partner • Live Interactive",
+                    text = strings.aiPracticeBadge,
                     containerColor = KothaPurple.copy(alpha = 0.55f),
                     contentColor = Color.White
                 )
             }
             if (callState.beautyFilter.enabled || callState.voiceFilter != VoiceFilterType.OFF) {
                 Spacer(Modifier.height(8.dp))
+                val bStatus = if (callState.beautyFilter.enabled) strings.onLabel else strings.offLabel
                 PillBadge(
-                    text = "Beauty: ${if (callState.beautyFilter.enabled) "ON" else "OFF"} • Voice: ${callState.voiceFilter.label}",
+                    text = "${strings.beautyFilterTitle}: $bStatus • ${strings.voiceFilterTitle}: ${strings.voiceFilterDisplay(callState.voiceFilter)}",
                     containerColor = KothaPink.copy(alpha = 0.45f),
                     contentColor = Color.White
                 )
             }
         }
 
-        // Top Call Bar: Timer + Report + Block
+        // Top Call Bar: Timer + Small compact corner Report & Block buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -243,7 +242,7 @@ fun CallScreen(
                 color = if (callState.isFreeTrial) KothaPink else KothaPurple
             ) {
                 Text(
-                    text = if (callState.isFreeTrial) "Trial $timerText" else "VIP $timerText",
+                    text = if (callState.isFreeTrial) strings.trialTimerFormat(timerText) else strings.vipTimerFormat(timerText),
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.labelLarge,
@@ -251,38 +250,63 @@ fun CallScreen(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(
                     onClick = { showReportDialog = true },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
                         .testTag("call_report_button")
                 ) {
-                    Icon(Icons.Filled.Flag, contentDescription = strings.report, tint = Color.White)
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Flag,
+                            contentDescription = strings.report,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onBlock,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.45f))
                         .testTag("call_block_button")
                 ) {
-                    Icon(Icons.Filled.Block, contentDescription = strings.block, tint = Color(0xFFFF6B6B))
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Block,
+                            contentDescription = strings.block,
+                            tint = Color(0xFFFF6B6B),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // Self CameraX PIP Preview (when Video Call & Camera Permission granted & Camera ON)
+        // Self CameraX PIP Preview
         if (callState.isVideoCall && hasCameraPermission && !callState.cameraOff) {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(2.dp, KothaPink),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 72.dp, end = 16.dp)
+                    .padding(top = 68.dp, end = 16.dp)
                     .size(width = 104.dp, height = 144.dp)
             ) {
                 AndroidView(
@@ -311,7 +335,7 @@ fun CallScreen(
             }
         }
 
-        // Big Gift Animation Overlay
+        // Gift Animation Overlay
         AnimatedVisibility(
             visible = callState.activeGiftAnimation != null,
             enter = scaleIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
@@ -334,13 +358,13 @@ fun CallScreen(
                         Text(text = gift.emoji, fontSize = (56 * scale).sp)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Sent ${gift.name}!",
+                            text = strings.sentGiftFormat(gift.name),
                             style = MaterialTheme.typography.headlineSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${gift.coinCost} Coins",
+                            text = "${gift.coinCost} ${strings.coinsLabel}",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.9f)
                         )
@@ -388,7 +412,7 @@ fun CallScreen(
                 ) {
                     Icon(Icons.Filled.PersonAdd, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (callState.friendRequestedByMe) "Sent!" else "FRIEND", fontWeight = FontWeight.Bold)
+                    Text(if (callState.friendRequestedByMe) strings.sentBtn else strings.friendBtn, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -406,7 +430,7 @@ fun CallScreen(
                 ) {
                     Icon(
                         imageVector = if (callState.micMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        contentDescription = "Mic",
+                        contentDescription = strings.audioCall,
                         tint = Color.White
                     )
                 }
@@ -420,12 +444,11 @@ fun CallScreen(
                 ) {
                     Icon(
                         imageVector = if (callState.cameraOff) Icons.Filled.VideocamOff else Icons.Filled.Videocam,
-                        contentDescription = "Camera",
+                        contentDescription = strings.videoCall,
                         tint = Color.White
                     )
                 }
 
-                // Filter button (Subscriber only; Free user gets "Filter use korte Subscribe Nao")
                 IconButton(
                     onClick = {
                         if (user.isSubscriptionValidNow()) {
@@ -443,7 +466,6 @@ fun CallScreen(
                     Icon(Icons.Filled.FaceRetouchingNatural, contentDescription = strings.beautyVoiceFilter, tint = Color.White)
                 }
 
-                // Gift button
                 IconButton(
                     onClick = { showGiftSheet = true },
                     modifier = Modifier
@@ -455,7 +477,6 @@ fun CallScreen(
                     Icon(Icons.Filled.CardGiftcard, contentDescription = strings.sendGift, tint = Color.White)
                 }
 
-                // End call button
                 IconButton(
                     onClick = onEndCall,
                     modifier = Modifier
@@ -464,13 +485,12 @@ fun CallScreen(
                         .background(Color(0xFFEF4444))
                         .testTag("call_end_button")
                 ) {
-                    Icon(Icons.Filled.CallEnd, contentDescription = "End Call", tint = Color.White)
+                    Icon(Icons.Filled.CallEnd, contentDescription = strings.closeLabel, tint = Color.White)
                 }
             }
         }
     }
 
-    // Beauty + Voice Filter Bottom Sheet (Subscribers)
     if (showFilterSheet) {
         ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
             Column(
@@ -484,37 +504,37 @@ fun CallScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Beauty Filter", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(strings.beautyFilterTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Switch(
                         checked = callState.beautyFilter.enabled,
                         onCheckedChange = { onUpdateBeauty(callState.beautyFilter.copy(enabled = it)) }
                     )
                 }
                 if (callState.beautyFilter.enabled) {
-                    Text("Skin Smooth & Bright: ${(callState.beautyFilter.skinSmooth * 100).toInt()}%")
+                    Text(strings.skinSmoothFormat((callState.beautyFilter.skinSmooth * 100).toInt()))
                     Slider(
                         value = callState.beautyFilter.skinSmooth,
                         onValueChange = { onUpdateBeauty(callState.beautyFilter.copy(skinSmooth = it)) }
                     )
-                    Text("Slim Face: ${(callState.beautyFilter.slimFace * 100).toInt()}%")
+                    Text(strings.slimFaceFormat((callState.beautyFilter.slimFace * 100).toInt()))
                     Slider(
                         value = callState.beautyFilter.slimFace,
                         onValueChange = { onUpdateBeauty(callState.beautyFilter.copy(slimFace = it)) }
                     )
-                    Text("Big Eyes: ${(callState.beautyFilter.bigEyes * 100).toInt()}%")
+                    Text(strings.bigEyesFormat((callState.beautyFilter.bigEyes * 100).toInt()))
                     Slider(
                         value = callState.beautyFilter.bigEyes,
                         onValueChange = { onUpdateBeauty(callState.beautyFilter.copy(bigEyes = it)) }
                     )
                 }
 
-                Text("Voice Filter", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(strings.voiceFilterTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VoiceFilterType.entries.forEach { vf ->
                         FilterChip(
                             selected = callState.voiceFilter == vf,
                             onClick = { onUpdateVoice(vf) },
-                            label = { Text(vf.label) }
+                            label = { Text(strings.voiceFilterDisplay(vf)) }
                         )
                     }
                 }
@@ -523,7 +543,6 @@ fun CallScreen(
         }
     }
 
-    // Gift Tray Bottom Sheet
     if (showGiftSheet) {
         ModalBottomSheet(onDismissRequest = { showGiftSheet = false }) {
             Column(
@@ -537,9 +556,9 @@ fun CallScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Send Gift", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(strings.sendGift, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     PillBadge(
-                        text = "${user.coinBalance} Coins",
+                        text = "${user.coinBalance} ${strings.coinsLabel}",
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.primary
                     )
@@ -577,7 +596,6 @@ fun CallScreen(
         }
     }
 
-    // Post-Call "Friend Banabe?" Dialog
     if (callState.showPostCallFriendPrompt) {
         AlertDialog(
             onDismissRequest = {},
@@ -590,15 +608,15 @@ fun CallScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!callState.callEndedReason.isNullOrBlank()) {
+                    if (callState.callEndedByFreeExhaustion) {
                         Text(
-                            text = callState.callEndedReason,
+                            text = strings.freeCallsExhaustedMsg,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Text(
-                        text = "Do you want to add ${callState.peer.displayName} as Friend? Chat starts only if BOTH click YES."
+                        text = strings.friendPromptBodyFormat(callState.peer.displayName)
                     )
                 }
             },
@@ -625,6 +643,7 @@ fun CallScreen(
     if (showReportDialog) {
         ReportDialog(
             targetName = callState.peer.displayName,
+            strings = strings,
             onDismiss = { showReportDialog = false },
             onSubmit = { reason ->
                 showReportDialog = false

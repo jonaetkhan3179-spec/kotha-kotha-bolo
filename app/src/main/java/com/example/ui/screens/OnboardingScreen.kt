@@ -46,11 +46,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.core.ContentValidator
+import com.example.core.UiStrings
 import com.google.firebase.auth.FirebaseUser
 
 @Composable
 fun OnboardingScreen(
     firebaseUser: FirebaseUser,
+    strings: UiStrings,
     busy: Boolean,
     onSubmit: (
         displayName: String,
@@ -62,7 +64,7 @@ fun OnboardingScreen(
         phoneNumber: String
     ) -> Unit
 ) {
-    val googleName = firebaseUser.displayName?.takeIf { it.isNotBlank() } ?: "Kotha Friend"
+    val googleName = firebaseUser.displayName?.takeIf { it.isNotBlank() } ?: "BaatKiya Friend"
     val googleEmail = firebaseUser.email.orEmpty()
     val googlePhoto = firebaseUser.photoUrl?.toString().orEmpty()
 
@@ -99,18 +101,17 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Text(
-                text = "Complete Your Profile",
+                text = strings.onboardingTitle,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "18+ Only • Your Google details are ready",
+                text = strings.onboardingSubtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Google fetched profile card
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -139,9 +140,8 @@ fun OnboardingScreen(
                 }
             }
 
-            // Gender selection
             Text(
-                text = "Gender *",
+                text = strings.genderRequiredLabel,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -176,7 +176,7 @@ fun OnboardingScreen(
                             )
                             Spacer(Modifier.padding(4.dp))
                             Text(
-                                text = if (value == "MALE") "Male" else "Female",
+                                text = if (value == "MALE") strings.male else strings.female,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                             )
@@ -185,9 +185,8 @@ fun OnboardingScreen(
                 }
             }
 
-            // Date of Birth / Age
             Text(
-                text = "Date of Birth / Age * (Age: $age)",
+                text = strings.dobAgeLabelFormat(age),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -200,7 +199,7 @@ fun OnboardingScreen(
                         onClick = { showYearMenu = true },
                         modifier = Modifier.fillMaxWidth().testTag("dob_year_button")
                     ) {
-                        Text("Year: $birthYear")
+                        Text("${strings.yearLabel}: $birthYear")
                     }
                     DropdownMenu(expanded = showYearMenu, onDismissRequest = { showYearMenu = false }) {
                         (2016 downTo 1950).forEach { yr ->
@@ -219,7 +218,7 @@ fun OnboardingScreen(
                         onClick = { showMonthMenu = true },
                         modifier = Modifier.fillMaxWidth().testTag("dob_month_button")
                     ) {
-                        Text("Mo: $birthMonth")
+                        Text("${strings.monthLabel}: $birthMonth")
                     }
                     DropdownMenu(expanded = showMonthMenu, onDismissRequest = { showMonthMenu = false }) {
                         (1..12).forEach { mo ->
@@ -238,7 +237,7 @@ fun OnboardingScreen(
                         onClick = { showDayMenu = true },
                         modifier = Modifier.fillMaxWidth().testTag("dob_day_button")
                     ) {
-                        Text("Day: $birthDay")
+                        Text("${strings.dayLabel}: $birthDay")
                     }
                     DropdownMenu(expanded = showDayMenu, onDismissRequest = { showDayMenu = false }) {
                         (1..31).forEach { dy ->
@@ -267,18 +266,18 @@ fun OnboardingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Warning,
-                            contentDescription = "Age restriction",
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.error
                         )
                         Column {
                             Text(
-                                text = "Sorry, you must be 18+ to use this app",
+                                text = strings.underAgeTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error
                             )
                             Text(
-                                text = "Tumi ekhono choto, 18 hoile aso",
+                                text = strings.underAgeSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -287,14 +286,11 @@ fun OnboardingScreen(
                 }
             }
 
-            // Optional Phone Number
             OutlinedTextField(
                 value = phoneNumber,
                 onValueChange = { phoneNumber = it.take(30) },
-                label = { Text("Phone Number (Optional - Skip allowed)") },
-                supportingText = {
-                    Text("Needed only at Withdraw time to receive money via bKash / Nagad / Rocket.")
-                },
+                label = { Text(strings.phoneOptionalLabel) },
+                supportingText = { Text(strings.phoneOptionalHelper) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -305,7 +301,7 @@ fun OnboardingScreen(
 
             if (!isUnderAge) {
                 BigPinkButton(
-                    text = "Start",
+                    text = strings.startButtonLabel,
                     loading = busy,
                     testTag = "onboarding_start_button",
                     onClick = {

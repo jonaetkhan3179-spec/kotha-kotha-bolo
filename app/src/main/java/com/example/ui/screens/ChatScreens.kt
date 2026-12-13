@@ -42,12 +42,15 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -96,10 +99,17 @@ fun ChatListScreen(
     user: UserPrivate,
     friendships: List<Friendship>,
     onlineProfiles: List<PublicProfile>,
+    allBlockedPeerIds: Set<String>,
     strings: UiStrings,
-    onOpenChat: (Friendship) -> Unit
+    onOpenChat: (Friendship) -> Unit,
+    onBlockPeer: (Friendship) -> Unit,
+    onReportPeer: (Friendship, String) -> Unit
 ) {
-    val activeFriends = friendships.filter { it.status == "ACCEPTED" && it.peerIdFor(user.userId) !in user.blockedUids }
+    val activeFriends = friendships.filter { f ->
+        val peerId = f.peerIdFor(user.userId)
+        f.status == "ACCEPTED" && peerId !in allBlockedPeerIds && peerId !in user.blockedUids
+    }
+    var reportTarget by remember { mutableStateOf<Friendship?>(null) }
 
     Column(
         modifier = Modifier
@@ -138,7 +148,8 @@ fun ChatListScreen(
                     val isOnline = peerProfile?.online ?: false
                     val timeLabel = friendship.lastMessageAt?.toDate()?.let {
                         SimpleDateFormat("hh:mm a", Locale.US).format(it)
-                    } ?: "Online"
+                    } ?: strings.onlineLabel
+                    var menuOpen by remember(friendship.id) { mutableStateOf(false) }
 
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -152,9 +163,9 @@ fun ChatListScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             UserAvatar(
                                 avatarUrl = friendship.peerAvatarFor(user.userId),
@@ -168,7 +179,7 @@ fun ChatListScreen(
                                     verified = friendship.peerVerifiedFor(user.userId)
                                 )
                                 Text(
-                                    text = friendship.lastMessage.ifBlank { "Tap to start chatting" },
+                                    text = friendship.lastMessage.ifBlank { strings.tapToStartChatting },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -179,11 +190,67 @@ fun ChatListScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.secondary
                             )
+                            Box {
+                                IconButton(
+                                    onClick = { menuOpen = true },
+                                    modifier = Modifier.testTag("chat_list_menu_${friendship.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = strings.block
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Flag,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        text = { Text(strings.report) },
+                                        onClick = {
+                                            menuOpen = false
+                                            reportTarget = friendship
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Block,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        text = { Text(strings.block, color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            menuOpen = false
+                                            onBlockPeer(friendship)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    reportTarget?.let { targetFriendship ->
+        ReportDialog(
+            targetName = targetFriendship.peerNameFor(user.userId),
+            strings = strings,
+            onDismiss = { reportTarget = null },
+            onSubmit = { reason ->
+                reportTarget = null
+                onReportPeer(targetFriendship, reason)
+            }
+        )
     }
 }
 
@@ -219,11 +286,9 @@ fun ChatDetailScreen(
     var viewingPhoto by remember { mutableStateOf<ChatMessage?>(null) }
     var showReportDialog by remember { mutableStateOf(false) }
 
-    // Voice recording state
     var isRecording by remember { mutableStateOf(false) }
     var recordSeconds by remember { mutableLongStateOf(0L) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    var recordedFilePath by remember { mutableStateOf<String?>(null) }
 
     var hasAudioPerm by remember {
         mutableStateOf(
@@ -234,7 +299,7 @@ fun ChatDetailScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasAudioPerm = granted
-        if (!granted) onShowMessage("Microphone permission needed for voice messages")
+        if (!granted) onShowMessage(strings.micPermissionVoiceMsg)
     }
 
     LaunchedEffect(isRecording) {
@@ -256,7 +321,6 @@ fun ChatDetailScreen(
         }
     }
 
-    // Photo Picker (ImageOnly - Video file sending strictly disabled for safety!)
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
@@ -286,15 +350,15 @@ fun ChatDetailScreen(
             },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             },
             actions = {
                 IconButton(onClick = onStartAudioCall, modifier = Modifier.testTag("chat_audio_call_btn")) {
-                    Icon(Icons.Filled.Call, contentDescription = "Audio Call", tint = KothaPurple)
+                    Icon(Icons.Filled.Call, contentDescription = strings.audioCall, tint = KothaPurple)
                 }
                 IconButton(onClick = onStartVideoCall, modifier = Modifier.testTag("chat_video_call_btn")) {
-                    Icon(Icons.Filled.Videocam, contentDescription = "Video Call", tint = KothaPink)
+                    Icon(Icons.Filled.Videocam, contentDescription = strings.videoCall, tint = KothaPink)
                 }
                 IconButton(onClick = { showReportDialog = true }, modifier = Modifier.testTag("chat_report_btn")) {
                     Icon(Icons.Filled.Flag, contentDescription = strings.report, tint = MaterialTheme.colorScheme.error)
@@ -312,9 +376,9 @@ fun ChatDetailScreen(
             ) {
                 Text(
                     text = if (freeUsed >= 10L) {
-                        "Subscribe Nao, Unlimited Chat Koro"
+                        strings.freeChatLimitReached
                     } else {
-                        "Free Chat: $freeUsed / 10 messages used"
+                        strings.freeChatCounterFormat(freeUsed)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -368,7 +432,7 @@ fun ChatDetailScreen(
                                     ) {
                                         AsyncImage(
                                             model = msg.photoUri,
-                                            contentDescription = "Chat photo",
+                                            contentDescription = strings.privatePhotoBadge,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -384,9 +448,9 @@ fun ChatDetailScreen(
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(Icons.Filled.Lock, contentDescription = "Private", tint = Color.White, modifier = Modifier.size(14.dp))
+                                                    Icon(Icons.Filled.Lock, contentDescription = strings.privatePhotoBadge, tint = Color.White, modifier = Modifier.size(14.dp))
                                                     Spacer(Modifier.width(4.dp))
-                                                    Text("Private", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                                    Text(strings.privatePhotoBadge, color = Color.White, style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         }
@@ -408,10 +472,10 @@ fun ChatDetailScreen(
                                                         }
                                                         mp.setOnCompletionListener { it.release() }
                                                     } catch (_: Exception) {
-                                                        onShowMessage("Voice note playback unavailable")
+                                                        onShowMessage(strings.voicePlaybackUnavailable)
                                                     }
                                                 } else {
-                                                    onShowMessage("Voice clip (${msg.audioDurationSec}s)")
+                                                    onShowMessage(strings.voiceClipFormat(msg.audioDurationSec))
                                                 }
                                             },
                                             modifier = Modifier
@@ -421,7 +485,7 @@ fun ChatDetailScreen(
                                         ) {
                                             Icon(
                                                 Icons.Filled.PlayArrow,
-                                                contentDescription = "Play voice",
+                                                contentDescription = strings.voiceNote,
                                                 tint = if (isMine) Color.White else KothaPurple
                                             )
                                         }
@@ -433,7 +497,7 @@ fun ChatDetailScreen(
                                                 fontWeight = FontWeight.Medium
                                             )
                                             Text(
-                                                text = "Voice ${msg.audioDurationSec}s • Original: ${msg.text}",
+                                                text = "${strings.voiceClipFormat(msg.audioDurationSec)} • ${strings.originalPrefix} ${msg.text}",
                                                 color = if (isMine) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 style = MaterialTheme.typography.labelSmall
                                             )
@@ -441,7 +505,6 @@ fun ChatDetailScreen(
                                     }
                                 }
                                 else -> {
-                                    // Section 11D: Top line = Translated text, Bottom small line = Original text
                                     Text(
                                         text = translatedDisplay,
                                         color = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -463,7 +526,6 @@ fun ChatDetailScreen(
             }
         }
 
-        // Private ON/OFF toggle + Composer
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -481,7 +543,7 @@ fun ChatDetailScreen(
                     leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = {
                         Text(
-                            text = "${strings.privatePhotoLabel}: ${if (privatePhotoMode) "ON" else "OFF"}",
+                            text = "${strings.privatePhotoLabel}: ${if (privatePhotoMode) strings.onLabel else strings.offLabel}",
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -501,7 +563,7 @@ fun ChatDetailScreen(
                     },
                     modifier = Modifier.testTag("chat_photo_picker_btn")
                 ) {
-                    Icon(Icons.Filled.Photo, contentDescription = "Pick Photo", tint = KothaPurple)
+                    Icon(Icons.Filled.Photo, contentDescription = strings.privatePhotoBadge, tint = KothaPurple)
                 }
 
                 IconButton(
@@ -513,7 +575,6 @@ fun ChatDetailScreen(
                         if (!isRecording) {
                             try {
                                 val outFile = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
-                                recordedFilePath = outFile.absolutePath
                                 @Suppress("DEPRECATION")
                                 val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
                                 mr.apply {
@@ -527,7 +588,7 @@ fun ChatDetailScreen(
                                 recorder = mr
                                 isRecording = true
                             } catch (_: Exception) {
-                                onSendVoice("Voice greeting (${user.ownLanguage})", 3L)
+                                onSendVoice("${strings.voiceNote} (${strings.languageDisplayName(user.ownLanguage)})", 3L)
                             }
                         } else {
                             try {
@@ -538,7 +599,7 @@ fun ChatDetailScreen(
                             recorder = null
                             isRecording = false
                             val dur = recordSeconds.coerceAtLeast(1L)
-                            onSendVoice("Voice message (${dur}s) in ${user.ownLanguage}", dur)
+                            onSendVoice(strings.voiceClipFormat(dur), dur)
                         }
                     },
                     modifier = Modifier.testTag("chat_voice_btn")
@@ -554,7 +615,7 @@ fun ChatDetailScreen(
                     value = textInput,
                     onValueChange = { textInput = it },
                     placeholder = {
-                        Text(if (isRecording) "Recording ${recordSeconds}s..." else strings.typeMessageHint)
+                        Text(if (isRecording) strings.recordingFormat(recordSeconds) else strings.typeMessageHint)
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
@@ -577,13 +638,12 @@ fun ChatDetailScreen(
                         .background(KothaPink)
                         .testTag("chat_send_btn")
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = strings.sentBtn, tint = Color.White)
                 }
             }
         }
     }
 
-    // Full-screen Photo Viewer with Section 9B Private ON/OFF screenshot & download rules
     if (viewingPhoto != null) {
         val photoMsg = viewingPhoto!!
         Dialog(
@@ -607,7 +667,7 @@ fun ChatDetailScreen(
             ) {
                 AsyncImage(
                     model = photoMsg.photoUri,
-                    contentDescription = "Full photo",
+                    contentDescription = strings.privatePhotoBadge,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -621,18 +681,18 @@ fun ChatDetailScreen(
                 ) {
                     if (photoMsg.privatePhoto) {
                         PillBadge(
-                            text = "Private ON • Screenshot & Download Disabled",
+                            text = strings.privatePhotoViewerBadge,
                             containerColor = KothaPink,
                             contentColor = Color.White
                         )
                     } else {
                         IconButton(
-                            onClick = { onShowMessage("Photo saved to device gallery") },
+                            onClick = { onShowMessage(strings.photoSavedToGallery) },
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.2f))
                         ) {
-                            Icon(Icons.Filled.Download, contentDescription = "Download Photo", tint = Color.White)
+                            Icon(Icons.Filled.Download, contentDescription = strings.saveLabel, tint = Color.White)
                         }
                     }
                     IconButton(
@@ -641,7 +701,7 @@ fun ChatDetailScreen(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.2f))
                     ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                        Icon(Icons.Filled.Close, contentDescription = strings.closeLabel, tint = Color.White)
                     }
                 }
             }
@@ -652,6 +712,7 @@ fun ChatDetailScreen(
         val excerpt = messages.takeLast(8).joinToString("\n") { "${it.senderId.take(6)}: ${it.text}" }
         ReportDialog(
             targetName = peerName,
+            strings = strings,
             onDismiss = { showReportDialog = false },
             onSubmit = { reason ->
                 showReportDialog = false

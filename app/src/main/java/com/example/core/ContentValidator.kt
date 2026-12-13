@@ -2,6 +2,13 @@ package com.example.core
 
 import java.util.Calendar
 
+enum class AboutMeValidationError {
+    TOO_LONG,
+    BAD_WORDS,
+    PHONE_NUMBER,
+    SOCIAL_LINK
+}
+
 object ContentValidator {
     private val badWords = listOf(
         "fuck", "shit", "bitch", "asshole", "porn", "sex", "nude", "xxx",
@@ -13,20 +20,20 @@ object ContentValidator {
         RegexOption.IGNORE_CASE
     )
 
-    fun validateAboutMe(text: String): String? {
+    fun validateAboutMeError(text: String): AboutMeValidationError? {
         val trimmed = text.trim()
         if (trimmed.length > 200) {
-            return "About Me must be 200 characters or fewer"
+            return AboutMeValidationError.TOO_LONG
         }
         val lower = trimmed.lowercase()
         if (badWords.any { word -> Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(lower) }) {
-            return "About Me cannot contain bad or offensive words"
+            return AboutMeValidationError.BAD_WORDS
         }
         if (phoneRegex.containsMatchIn(trimmed)) {
-            return "About Me cannot contain phone numbers"
+            return AboutMeValidationError.PHONE_NUMBER
         }
         if (socialLinkRegex.containsMatchIn(trimmed)) {
-            return "About Me cannot contain social media links or handles"
+            return AboutMeValidationError.SOCIAL_LINK
         }
         return null
     }

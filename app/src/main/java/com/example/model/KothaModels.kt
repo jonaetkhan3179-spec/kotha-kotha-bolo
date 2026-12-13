@@ -7,6 +7,9 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 object KothaConstants {
+    const val APP_NAME = "BaatKiya - Video Chat"
+    const val ADMIN_EMAIL = "jonaetkhan3179@gmail.com"
+
     val ELEVEN_LANGUAGES = listOf(
         "Bangla",
         "English",
@@ -21,7 +24,7 @@ object KothaConstants {
         "Filipino / Tagalog (Philippines)"
     )
 
-    val LANGUAGE_FILTER_OPTIONS = listOf("Sobai") + ELEVEN_LANGUAGES
+    val LANGUAGE_FILTER_OPTIONS = listOf("Everyone") + ELEVEN_LANGUAGES
 
     val REPORT_REASONS = listOf(
         "Bad words",
@@ -30,13 +33,13 @@ object KothaConstants {
     )
 }
 
-enum class VoiceFilterType(val label: String) {
-    OFF("Original (OFF)"),
-    BOY_TO_GIRL("Boy to Girl"),
-    GIRL_TO_BOY("Girl to Boy"),
-    SWEET("Sweet"),
-    HEAVY("Heavy"),
-    CARTOON("Cartoon")
+enum class VoiceFilterType {
+    OFF,
+    BOY_TO_GIRL,
+    GIRL_TO_BOY,
+    SWEET,
+    HEAVY,
+    CARTOON
 }
 
 data class BeautyFilterSettings(
@@ -49,19 +52,19 @@ data class BeautyFilterSettings(
 
 data class CoinPackage(
     val id: String,
-    val title: String,
+    val titleKey: String,
     val defaultPriceTaka: Int,
     val coins: Int,
     val validityDays: Int
 ) {
     companion object {
         val DEFAULTS = listOf(
-            CoinPackage("coin_80", "Starter Pack", 80, 100, 7),
-            CoinPackage("coin_100", "Popular Pack", 100, 130, 10),
-            CoinPackage("coin_200", "Plus Pack", 200, 250, 15),
-            CoinPackage("coin_350", "Value Pack", 350, 420, 20),
-            CoinPackage("coin_500", "Super Pack", 500, 600, 30),
-            CoinPackage("coin_1000", "Mega Pack", 1000, 1300, 60)
+            CoinPackage("coin_80", "starter", 80, 100, 7),
+            CoinPackage("coin_100", "popular", 100, 130, 10),
+            CoinPackage("coin_200", "plus", 200, 250, 15),
+            CoinPackage("coin_350", "value", 350, 420, 20),
+            CoinPackage("coin_500", "super", 500, 600, 30),
+            CoinPackage("coin_1000", "mega", 1000, 1300, 60)
         )
     }
 }
@@ -69,15 +72,14 @@ data class CoinPackage(
 data class SubscribePackage(
     val id: String,
     val days: Int,
-    val defaultPriceTaka: Int,
-    val badge: String
+    val defaultPriceTaka: Int
 ) {
     companion object {
         val DEFAULTS = listOf(
-            SubscribePackage("sub_3", 3, 500, "3 Days"),
-            SubscribePackage("sub_7", 7, 1000, "7 Days"),
-            SubscribePackage("sub_15", 15, 2000, "15 Days"),
-            SubscribePackage("sub_30", 30, 3000, "30 Days")
+            SubscribePackage("sub_3", 3, 500),
+            SubscribePackage("sub_7", 7, 1000),
+            SubscribePackage("sub_15", 15, 2000),
+            SubscribePackage("sub_30", 30, 3000)
         )
     }
 }
@@ -102,18 +104,34 @@ data class GiftItem(
     }
 }
 
-enum class PaymentMethod(val code: String, val label: String) {
-    BKASH("BKASH", "bKash"),
-    NAGAD("NAGAD", "Nagad"),
-    ROCKET("ROCKET", "Rocket"),
-    GOOGLE_PLAY("GOOGLE_PLAY", "Google Play Payment")
+enum class PaymentMethod(
+    val code: String,
+    val supportsMerchant: Boolean,
+    val isGooglePlay: Boolean = false
+) {
+    BKASH("BKASH", supportsMerchant = true),
+    NAGAD("NAGAD", supportsMerchant = true),
+    ROCKET("ROCKET", supportsMerchant = true),
+    BANK("BANK", supportsMerchant = false),
+    MCASH("MCASH", supportsMerchant = false),
+    UPAY("UPAY", supportsMerchant = false),
+    TAP("TAP", supportsMerchant = false),
+    GOOGLE_PLAY("GOOGLE_PLAY", supportsMerchant = false, isGooglePlay = true)
 }
 
-enum class WithdrawMethod(val code: String, val label: String, val isForeign: Boolean) {
-    BKASH("BKASH", "bKash (Domestic)", false),
-    NAGAD("NAGAD", "Nagad (Domestic)", false),
-    ROCKET("ROCKET", "Rocket (Domestic)", false),
-    PAYONEER("PAYONEER", "Payoneer (Foreign)", true)
+enum class WithdrawMethod(
+    val code: String,
+    val isForeign: Boolean,
+    val defaultFeePercent: Double
+) {
+    BKASH("BKASH", false, 4.0),
+    NAGAD("NAGAD", false, 3.0),
+    ROCKET("ROCKET", false, 3.5),
+    BANK("BANK", false, 2.5),
+    MCASH("MCASH", false, 4.5),
+    UPAY("UPAY", false, 5.0),
+    TAP("TAP", false, 5.0),
+    PAYONEER("PAYONEER", true, 7.0)
 }
 
 @Keep
@@ -131,7 +149,7 @@ data class UserPrivate(
     val avatarUrl: String = "",
     val aboutMe: String = "",
     val preferredGender: String = "ALL",
-    val preferredLanguage: String = "Sobai",
+    val preferredLanguage: String = "Everyone",
     val ownLanguage: String = "Bangla",
     val audioEnabled: Boolean = true,
     val videoEnabled: Boolean = true,
@@ -156,6 +174,7 @@ data class UserPrivate(
     val subscriptionCancelled: Boolean = false,
     val verified: Boolean = false,
     val verificationStatus: String = "NONE",
+    val verificationRejectReason: String = "",
     val topTalker: Boolean = false,
     val withdrawBalanceTaka: Long = 0L,
     val lockedWithdrawBalanceTaka: Long = 0L,
@@ -208,14 +227,14 @@ data class PublicProfile(
 
 @Keep
 @IgnoreExtraProperties
-data class AdminRole(
+data class BlockedLink(
     @DocumentId val id: String = "",
-    val userId: String = "",
-    val email: String = "",
-    val role: String = "MODERATOR",
-    val adminPhone: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val blockerId: String = "",
+    val blockedId: String = "",
+    val blockedName: String = "",
+    val blockedAvatar: String = "",
+    val blockedCountry: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Keep
@@ -264,43 +283,14 @@ data class ChatMessage(
 
 @Keep
 @IgnoreExtraProperties
-data class ReportItem(
-    @DocumentId val id: String = "",
-    val reporterId: String = "",
-    val reportedUserId: String = "",
-    val reportedUserName: String = "",
-    val reason: String = "",
-    val source: String = "CHAT",
-    val reportedChatExcerpt: String = "",
-    val status: String = "OPEN",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
-data class VerificationRequest(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val userName: String = "",
-    val age: Long = 18L,
-    val docType: String = "NID",
-    val docSummary: String = "",
-    val selfieCaptured: Boolean = true,
-    val aiAssessment: String = "",
-    val status: String = "PENDING",
-    val reviewedBy: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
 data class WithdrawRequest(
     @DocumentId val id: String = "",
     val userId: String = "",
     val userName: String = "",
     val amountTaka: Long = 1000L,
+    val feePercent: Double = 0.0,
+    val feeTaka: Long = 0L,
+    val netAmountTaka: Long = 0L,
     val method: String = "BKASH",
     val accountDetail: String = "",
     val status: String = "PENDING",
@@ -310,18 +300,26 @@ data class WithdrawRequest(
 
 @Keep
 @IgnoreExtraProperties
-data class PurchaseTransaction(
+data class PaymentRequest(
     @DocumentId val id: String = "",
     val userId: String = "",
     val userName: String = "",
     val kind: String = "COIN",
+    val packageId: String = "",
     val packageName: String = "",
     val amountTaka: Long = 0L,
     val coinsAdded: Long = 0L,
     val validityDays: Long = 0L,
     val paymentMethod: String = "BKASH",
+    val paymentChannel: String = "PERSONAL",
+    val trxId: String = "",
+    val senderNumber: String = "",
     val discountApplied: Boolean = false,
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val status: String = "PENDING",
+    val rejectReason: String = "",
+    val reviewedBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 @Keep
@@ -342,13 +340,75 @@ data class GiftTransaction(
 
 @Keep
 @IgnoreExtraProperties
+data class UserNotification(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val type: String = "",
+    val title: String = "",
+    val message: String = "",
+    val reason: String = "",
+    val read: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class AppConfig(
     @DocumentId val id: String = "",
     val maintenanceMode: Boolean = false,
-    val maintenanceMessage: String = "Server kaj cholche, 1 ghonta por aso",
+    val maintenanceMessage: String = "",
     val noticeBanner: String = "",
+    val adminPanelUrl: String = "",
     val coinPackagePrices: List<Long> = CoinPackage.DEFAULTS.map { it.defaultPriceTaka.toLong() },
     val subscribePackagePrices: List<Long> = SubscribePackage.DEFAULTS.map { it.defaultPriceTaka.toLong() },
     val topTalkerUids: List<String> = emptyList(),
+    val bkashMerchant: String = "",
+    val bkashPersonal: String = "",
+    val bkashFeePercent: Double = 4.0,
+    val nagadMerchant: String = "",
+    val nagadPersonal: String = "",
+    val nagadFeePercent: Double = 3.0,
+    val rocketMerchant: String = "",
+    val rocketPersonal: String = "",
+    val rocketFeePercent: Double = 3.5,
+    val bankAccount: String = "",
+    val bankFeePercent: Double = 2.5,
+    val mcashNumber: String = "",
+    val mcashFeePercent: Double = 4.5,
+    val upayNumber: String = "",
+    val upayFeePercent: Double = 5.0,
+    val tapNumber: String = "",
+    val tapFeePercent: Double = 5.0,
+    val payoneerEmail: String = "",
+    val payoneerFeePercent: Double = 7.0,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun feePercentFor(method: WithdrawMethod): Double = when (method) {
+        WithdrawMethod.BKASH -> bkashFeePercent
+        WithdrawMethod.NAGAD -> nagadFeePercent
+        WithdrawMethod.ROCKET -> rocketFeePercent
+        WithdrawMethod.BANK -> bankFeePercent
+        WithdrawMethod.MCASH -> mcashFeePercent
+        WithdrawMethod.UPAY -> upayFeePercent
+        WithdrawMethod.TAP -> tapFeePercent
+        WithdrawMethod.PAYONEER -> payoneerFeePercent
+    }.coerceIn(0.0, 50.0)
+
+    fun merchantNumberFor(method: PaymentMethod): String = when (method) {
+        PaymentMethod.BKASH -> bkashMerchant
+        PaymentMethod.NAGAD -> nagadMerchant
+        PaymentMethod.ROCKET -> rocketMerchant
+        else -> ""
+    }.trim()
+
+    fun personalNumberFor(method: PaymentMethod): String = when (method) {
+        PaymentMethod.BKASH -> bkashPersonal
+        PaymentMethod.NAGAD -> nagadPersonal
+        PaymentMethod.ROCKET -> rocketPersonal
+        PaymentMethod.BANK -> bankAccount
+        PaymentMethod.MCASH -> mcashNumber
+        PaymentMethod.UPAY -> upayNumber
+        PaymentMethod.TAP -> tapNumber
+        PaymentMethod.GOOGLE_PLAY -> ""
+    }.trim()
+}

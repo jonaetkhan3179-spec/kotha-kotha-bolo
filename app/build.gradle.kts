@@ -20,6 +20,12 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val adminPanelUrl = (project.findProperty("ADMIN_PANEL_URL") as? String)
+      ?.takeIf { it.isNotBlank() }
+      ?: System.getenv("ADMIN_PANEL_URL")?.takeIf { it.isNotBlank() }
+      ?: "https://gen-lang-client-0470171997.web.app"
+    buildConfigField("String", "ADMIN_PANEL_URL", "\"$adminPanelUrl\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

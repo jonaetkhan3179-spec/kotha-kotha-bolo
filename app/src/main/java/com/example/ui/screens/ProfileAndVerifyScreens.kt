@@ -25,8 +25,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
@@ -60,6 +59,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -71,6 +72,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +100,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.UiStrings
+import com.example.model.AppConfig
+import com.example.model.BlockedLink
 import com.example.model.PublicProfile
 import com.example.model.UserPrivate
 import com.example.model.WithdrawMethod
@@ -109,6 +113,7 @@ import com.example.ui.theme.VerifiedBlue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,7 +154,7 @@ fun PublicProfileScreen(
             title = { Text(strings.publicProfile, fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             }
         )
@@ -166,7 +171,7 @@ fun PublicProfileScreen(
                     size = 132.dp,
                     verified = profile.verified,
                     online = profile.online,
-                    contentDescription = "Tap to view photo full screen",
+                    contentDescription = profile.displayName,
                     onClick = { showFullPhoto = true }
                 )
             }
@@ -179,7 +184,7 @@ fun PublicProfileScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        text = "${profile.country} • Speaks ${profile.ownLanguage}",
+                        text = "${profile.country} • ${strings.speaksFormat(strings.languageDisplayName(profile.ownLanguage))}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -196,14 +201,14 @@ fun PublicProfileScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("About Me", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = KothaPurple)
+                        Text(strings.aboutMeLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = KothaPurple)
                         Text(
-                            text = translatedAbout.ifBlank { "No bio yet." },
+                            text = translatedAbout.ifBlank { strings.noBioYet },
                             style = MaterialTheme.typography.bodyLarge
                         )
                         if (currentUser.autoTranslationEnabled && translatedAbout != profile.aboutMe && profile.aboutMe.isNotBlank()) {
                             Text(
-                                text = "Original: ${profile.aboutMe}",
+                                text = "${strings.originalPrefix} ${profile.aboutMe}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -225,8 +230,8 @@ fun PublicProfileScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Talk Time", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("${profile.totalTalkMinutes} mins", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(strings.talkTimeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(strings.minsShortFormat(profile.totalTalkMinutes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }
                         Card(
@@ -236,7 +241,7 @@ fun PublicProfileScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Gifts Received", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(strings.giftsReceivedLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${profile.totalGiftsReceived}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -294,14 +299,14 @@ fun PublicProfileScreen(
                 if (profile.avatarUrl.isNotBlank()) {
                     AsyncImage(
                         model = profile.avatarUrl,
-                        contentDescription = "Full profile photo",
+                        contentDescription = profile.displayName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Image(
                         painter = painterResource(R.drawable.img_default_avatar),
-                        contentDescription = "Default profile photo",
+                        contentDescription = profile.displayName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -314,7 +319,7 @@ fun PublicProfileScreen(
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.25f))
                 ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = Color.White)
+                    Icon(Icons.Filled.Close, contentDescription = strings.closeLabel, tint = Color.White)
                 }
             }
         }
@@ -323,6 +328,7 @@ fun PublicProfileScreen(
     if (showReportDialog) {
         ReportDialog(
             targetName = profile.displayName,
+            strings = strings,
             onDismiss = { showReportDialog = false },
             onSubmit = { reason ->
                 showReportDialog = false
@@ -336,6 +342,7 @@ fun PublicProfileScreen(
 @Composable
 fun MyProfileScreen(
     user: UserPrivate,
+    myWithdraws: List<WithdrawRequest>,
     strings: UiStrings,
     onBack: () -> Unit,
     onOpenEditProfile: () -> Unit,
@@ -349,7 +356,7 @@ fun MyProfileScreen(
     val subEndText = if (isSub) {
         SimpleDateFormat("dd MMM yyyy", Locale.US).format(Date(user.subscriptionEndDateMs))
     } else {
-        "Free Plan"
+        strings.freePlanLabel
     }
 
     Column(
@@ -361,7 +368,7 @@ fun MyProfileScreen(
             title = { Text(strings.myProfile, fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             },
             actions = {
@@ -390,14 +397,43 @@ fun MyProfileScreen(
                         UserAvatar(avatarUrl = user.avatarUrl, size = 76.dp, verified = user.verified, online = true)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             VerifiedNameRow(name = "${user.displayName}, ${user.age}", verified = user.verified)
-                            Text("${user.country} • ${user.ownLanguage}", style = MaterialTheme.typography.bodySmall)
-                            Text(user.aboutMe.ifBlank { "No bio yet" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${user.country} • ${strings.languageDisplayName(user.ownLanguage)}", style = MaterialTheme.typography.bodySmall)
+                            Text(user.aboutMe.ifBlank { strings.noBioYet }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
 
-            // Owner-Only Private Info Card
+            if (user.verificationStatus == "PENDING") {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(strings.verifyPendingCardTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(strings.verifyPendingCardBody, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            } else if (user.verificationStatus == "REJECTED" && !user.verified) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(strings.verifyRejectedTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            if (user.verificationRejectReason.isNotBlank()) {
+                                Text(user.verificationRejectReason, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -407,34 +443,34 @@ fun MyProfileScreen(
                 ) {
                     Column(modifier = Modifier.padding(vertical = 4.dp)) {
                         ListItem(
-                            headlineContent = { Text("Email (Private)") },
-                            supportingContent = { Text(user.email.ifBlank { "Not set" }) }
+                            headlineContent = { Text(strings.emailPrivateLabel) },
+                            supportingContent = { Text(user.email.ifBlank { strings.notSetLabel }) }
                         )
                         ListItem(
-                            headlineContent = { Text("Phone Number (For Withdraw)") },
-                            supportingContent = { Text(user.phoneNumber.ifBlank { "Not set (optional)" }) }
+                            headlineContent = { Text(strings.phoneWithdrawLabel) },
+                            supportingContent = { Text(user.phoneNumber.ifBlank { strings.notSetOptionalLabel }) }
                         )
                         ListItem(
-                            headlineContent = { Text("Coin Balance") },
-                            supportingContent = { Text("${user.coinBalance} Coins", color = GoldCoin, fontWeight = FontWeight.Bold) }
+                            headlineContent = { Text(strings.coinBalanceLabel) },
+                            supportingContent = { Text("${user.coinBalance} ${strings.coinsLabel}", color = GoldCoin, fontWeight = FontWeight.Bold) }
                         )
                         ListItem(
-                            headlineContent = { Text("Subscribe Status & End Date") },
-                            supportingContent = { Text(if (isSub) "VIP Active until $subEndText" else "Free User") }
+                            headlineContent = { Text(strings.subscribeStatusLabel) },
+                            supportingContent = { Text(if (isSub) strings.vipActiveUntilFormat(subEndText) else strings.freeUserBadge) }
                         )
                         ListItem(
-                            headlineContent = { Text("Withdraw Balance") },
+                            headlineContent = { Text(strings.withdrawBalance) },
                             supportingContent = {
-                                Text("Available: ${user.withdrawBalanceTaka} Tk • Pending: ${user.lockedWithdrawBalanceTaka} Tk")
+                                Text(strings.availablePendingFormat(user.withdrawBalanceTaka, user.lockedWithdrawBalanceTaka))
                             }
                         )
                         ListItem(
-                            headlineContent = { Text("Talk Time & Gift Count") },
-                            supportingContent = { Text("${user.totalTalkMinutes} mins • ${user.totalGiftsReceived} gifts") }
+                            headlineContent = { Text(strings.talkTimeGiftCountLabel) },
+                            supportingContent = { Text(strings.minsGiftsFormat(user.totalTalkMinutes, user.totalGiftsReceived)) }
                         )
                         ListItem(
-                            headlineContent = { Text("Show Talk Time & Gift Count on Public Profile") },
-                            supportingContent = { Text("Default OFF for your privacy") },
+                            headlineContent = { Text(strings.showStatsPubliclyLabel) },
+                            supportingContent = { Text(strings.showStatsPubliclyDesc) },
                             trailingContent = {
                                 Switch(checked = user.showStatsPublicly, onCheckedChange = onToggleShowStats)
                             }
@@ -450,7 +486,7 @@ fun MyProfileScreen(
                 ) {
                     Button(
                         onClick = onOpenVerify,
-                        enabled = !user.verified && user.verificationStatus != "PENDING",
+                        enabled = !user.verified,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (user.verified) VerifiedBlue else KothaPurple
                         ),
@@ -462,7 +498,7 @@ fun MyProfileScreen(
                         Text(
                             text = when {
                                 user.verified -> strings.verifiedBadge
-                                user.verificationStatus == "PENDING" -> "Pending"
+                                user.verificationStatus == "PENDING" -> strings.pendingShort
                                 else -> strings.verifyNow
                             }
                         )
@@ -490,6 +526,15 @@ fun MyProfileScreen(
                     Icon(Icons.Filled.Edit, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(strings.editProfile, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (myWithdraws.isNotEmpty()) {
+                item {
+                    Text(strings.withdrawHistoryTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                items(myWithdraws.take(5), key = { it.id }) { req ->
+                    WithdrawHistoryRow(req = req, strings = strings)
                 }
             }
         }
@@ -529,7 +574,7 @@ fun EditProfileScreen(
             title = { Text(strings.editProfile, fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             }
         )
@@ -558,13 +603,13 @@ fun EditProfileScreen(
                     ) {
                         Icon(Icons.Filled.Photo, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Change Photo")
+                        Text(strings.changePhotoLabel)
                     }
                     if (avatarUrl.isNotBlank()) {
                         OutlinedButton(onClick = { avatarUrl = "" }) {
                             Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                             Spacer(Modifier.width(6.dp))
-                            Text("Delete Photo", color = MaterialTheme.colorScheme.error)
+                            Text(strings.deletePhotoLabel, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -575,10 +620,10 @@ fun EditProfileScreen(
                     value = displayName,
                     onValueChange = { displayName = it.take(60) },
                     enabled = !user.verified,
-                    label = { Text("Name") },
+                    label = { Text(strings.nameLabel) },
                     supportingText = {
                         if (user.verified) {
-                            Text("Verified user cannot change Name to different name from NID")
+                            Text(strings.verifiedNameLockedHint)
                         }
                     },
                     singleLine = true,
@@ -591,8 +636,8 @@ fun EditProfileScreen(
                 OutlinedTextField(
                     value = aboutMe,
                     onValueChange = { aboutMe = it.take(200) },
-                    label = { Text("About Me (max 200 chars)") },
-                    supportingText = { Text("No bad words, no phone numbers, and no social links.") },
+                    label = { Text(strings.aboutMeInputLabel) },
+                    supportingText = { Text(strings.aboutMeRuleHint) },
                     minLines = 3,
                     maxLines = 4,
                     shape = RoundedCornerShape(16.dp),
@@ -604,7 +649,7 @@ fun EditProfileScreen(
                 OutlinedTextField(
                     value = phoneNumber,
                     onValueChange = { phoneNumber = it.take(30) },
-                    label = { Text("Phone Number (bKash / Nagad / Rocket)") },
+                    label = { Text(strings.phoneInputLabel) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
@@ -614,7 +659,7 @@ fun EditProfileScreen(
 
             item {
                 BigPinkButton(
-                    text = "Save Profile",
+                    text = strings.saveProfileLabel,
                     loading = busy,
                     testTag = "edit_profile_save_btn",
                     onClick = { onSave(displayName, aboutMe, avatarUrl, phoneNumber) }
@@ -631,7 +676,13 @@ fun VerifyScreen(
     busy: Boolean,
     strings: UiStrings,
     onBack: () -> Unit,
-    onSubmitVerification: (docType: String, docSummary: String, docBitmap: Bitmap?, selfieBitmap: Bitmap) -> Unit,
+    onSubmitVerification: (
+        docType: String,
+        docFullName: String,
+        nidLast4: String,
+        docBitmap: Bitmap?,
+        selfieBitmap: Bitmap?
+    ) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -640,10 +691,12 @@ fun VerifyScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var docType by remember { mutableStateOf("NID") }
-    var docNumberOrNote by remember { mutableStateOf("") }
+    var docFullName by remember { mutableStateOf("") }
+    var nidLast4 by remember { mutableStateOf("") }
     var docBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selfieBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     var hasCameraPerm by remember {
         mutableStateOf(
@@ -654,7 +707,7 @@ fun VerifyScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPerm = granted
-        if (!granted) onShowMessage("Camera permission required for Live Selfie verification")
+        if (!granted) onShowMessage(strings.cameraPermissionSelfieMsg)
     }
 
     val docPicker = rememberLauncherForActivityResult(
@@ -662,8 +715,11 @@ fun VerifyScreen(
     ) { uri ->
         if (uri != null) {
             docBitmap = decodeScaledBitmap(context, uri)
+            validationError = null
         }
     }
+
+    val docTypeLabel = if (docType == "NID") strings.docTypeNid else strings.docTypeBirthCert
 
     Column(
         modifier = Modifier
@@ -671,10 +727,10 @@ fun VerifyScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopAppBar(
-            title = { Text("Identity Verification", fontWeight = FontWeight.Bold) },
+            title = { Text(strings.verifyTitle, fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             }
         )
@@ -684,181 +740,258 @@ fun VerifyScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Rules for Verification", fontWeight = FontWeight.Bold)
-                        Text("1. Upload NID or Birth Certificate.", style = MaterialTheme.typography.bodySmall)
-                        Text("2. Live Selfie ONLY from front camera (no gallery selfie).", style = MaterialTheme.typography.bodySmall)
-                        Text("3. Must match Profile Name (${user.displayName}) & 18+.", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-
-            item {
-                Text("1. Document Type", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = docType == "NID",
-                        onClick = { docType = "NID" },
-                        label = { Text("NID") }
-                    )
-                    FilterChip(
-                        selected = docType == "BIRTH_CERT",
-                        onClick = { docType = "BIRTH_CERT" },
-                        label = { Text("Birth Certificate") }
-                    )
-                }
-            }
-
-            item {
-                OutlinedButton(
-                    onClick = {
-                        docPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-                ) {
-                    Icon(Icons.Filled.Badge, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (docBitmap == null) "Select $docType Photo" else "$docType Photo Selected ✓")
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = docNumberOrNote,
-                    onValueChange = { docNumberOrNote = it.take(100) },
-                    label = { Text("Full Name on Document & Last 4 Digits (Optional)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            item {
-                Text("2. Live Selfie (Camera Only)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (!hasCameraPerm) {
-                    OutlinedButton(
-                        onClick = { camPermLauncher.launch(Manifest.permission.CAMERA) },
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
+            if (user.verificationStatus == "PENDING") {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.CameraAlt, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Grant Camera Permission for Live Selfie")
-                    }
-                } else {
-                    if (selfieBitmap == null) {
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            border = BorderStroke(2.dp, KothaPink),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(240.dp)
-                        ) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    val previewView = PreviewView(ctx)
-                                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-                                    cameraProviderFuture.addListener({
-                                        try {
-                                            val provider = cameraProviderFuture.get()
-                                            val preview = Preview.Builder().build().also {
-                                                it.surfaceProvider = previewView.surfaceProvider
-                                            }
-                                            val capture = ImageCapture.Builder().build()
-                                            imageCapture = capture
-                                            provider.unbindAll()
-                                            provider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                CameraSelector.DEFAULT_FRONT_CAMERA,
-                                                preview,
-                                                capture
-                                            )
-                                        } catch (_: Exception) {
-                                        }
-                                    }, ContextCompat.getMainExecutor(ctx))
-                                    previewView
-                                },
-                                modifier = Modifier.fillMaxSize()
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = strings.verifyPendingCardTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = strings.verifyPendingCardBody,
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                val capture = imageCapture
-                                if (capture == null) {
-                                    onShowMessage("Camera initializing, please wait a second")
-                                    return@Button
+                    }
+                }
+            } else {
+                if (user.verificationStatus == "REJECTED") {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(strings.verifyRejectedTitle, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                if (user.verificationRejectReason.isNotBlank()) {
+                                    Text(user.verificationRejectReason, style = MaterialTheme.typography.bodySmall)
                                 }
-                                capture.takePicture(
-                                    ContextCompat.getMainExecutor(context),
-                                    object : ImageCapture.OnImageCapturedCallback() {
-                                        override fun onCaptureSuccess(image: ImageProxy) {
-                                            val bmp = imageProxyToScaledBitmap(image)
-                                            image.close()
-                                            selfieBitmap = bmp
-                                        }
+                            }
+                        }
+                    }
+                }
 
-                                        override fun onError(exception: ImageCaptureException) {
-                                            onShowMessage("Capture failed: ${exception.message}")
-                                        }
-                                    }
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = KothaPurple),
-                            shape = RoundedCornerShape(24.dp),
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("verify_capture_selfie_btn")
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(strings.verifyRulesTitle, fontWeight = FontWeight.Bold)
+                            Text(strings.verifyRule1, style = MaterialTheme.typography.bodySmall)
+                            Text(strings.verifyRule2, style = MaterialTheme.typography.bodySmall)
+                            Text(strings.verifyRule3Format(user.displayName), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+
+                item {
+                    Text(strings.verifyStepDocType, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FilterChip(
+                            selected = docType == "NID",
+                            onClick = { docType = "NID" },
+                            label = { Text(strings.docTypeNid) }
+                        )
+                        FilterChip(
+                            selected = docType == "BIRTH_CERT",
+                            onClick = { docType = "BIRTH_CERT" },
+                            label = { Text(strings.docTypeBirthCert) }
+                        )
+                    }
+                }
+
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            docPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("verify_pick_doc_btn")
+                    ) {
+                        Icon(Icons.Filled.Badge, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (docBitmap == null) strings.selectDocPhotoFormat(docTypeLabel)
+                            else strings.selectedDocPhotoFormat(docTypeLabel)
+                        )
+                    }
+                }
+
+                // TWO SEPARATE REQUIRED FIELDS (Full Name on Document + Last 4 Digits of NID)
+                item {
+                    OutlinedTextField(
+                        value = docFullName,
+                        onValueChange = {
+                            docFullName = it.take(80)
+                            validationError = null
+                        },
+                        label = { Text(strings.fullNameOnDocLabel) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("verify_doc_full_name")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = nidLast4,
+                        onValueChange = { input ->
+                            nidLast4 = input.filter { ch -> ch.isDigit() }.take(4)
+                            validationError = null
+                        },
+                        label = { Text(strings.nidLast4Label) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("verify_nid_last4")
+                    )
+                }
+
+                item {
+                    Text(strings.verifyStepLiveSelfie, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (!hasCameraPerm) {
+                        OutlinedButton(
+                            onClick = { camPermLauncher.launch(Manifest.permission.CAMERA) },
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
                         ) {
                             Icon(Icons.Filled.CameraAlt, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Take Live Selfie")
+                            Text(strings.grantCameraForSelfie)
                         }
                     } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            Image(
-                                bitmap = selfieBitmap!!.asImageBitmap(),
-                                contentDescription = "Captured live selfie",
-                                contentScale = ContentScale.Crop,
+                        if (selfieBitmap == null) {
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                border = BorderStroke(2.dp, KothaPink),
                                 modifier = Modifier
-                                    .size(160.dp)
-                                    .clip(CircleShape)
-                            )
-                            TextButtonRow(onRetake = { selfieBitmap = null })
+                                    .fillMaxWidth()
+                                    .height(240.dp)
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        val previewView = PreviewView(ctx)
+                                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                                        cameraProviderFuture.addListener({
+                                            try {
+                                                val provider = cameraProviderFuture.get()
+                                                val preview = Preview.Builder().build().also {
+                                                    it.surfaceProvider = previewView.surfaceProvider
+                                                }
+                                                val capture = ImageCapture.Builder().build()
+                                                imageCapture = capture
+                                                provider.unbindAll()
+                                                provider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                                                    preview,
+                                                    capture
+                                                )
+                                            } catch (_: Exception) {
+                                            }
+                                        }, ContextCompat.getMainExecutor(ctx))
+                                        previewView
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    val capture = imageCapture
+                                    if (capture == null) {
+                                        onShowMessage(strings.cameraInitMsg)
+                                        return@Button
+                                    }
+                                    capture.takePicture(
+                                        ContextCompat.getMainExecutor(context),
+                                        object : ImageCapture.OnImageCapturedCallback() {
+                                            override fun onCaptureSuccess(image: ImageProxy) {
+                                                val bmp = imageProxyToScaledBitmap(image)
+                                                image.close()
+                                                selfieBitmap = bmp
+                                                validationError = null
+                                            }
+
+                                            override fun onError(exception: ImageCaptureException) {
+                                                onShowMessage(strings.actionFailedMsg)
+                                            }
+                                        }
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = KothaPurple),
+                                shape = RoundedCornerShape(24.dp),
+                                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("verify_capture_selfie_btn")
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(strings.takeLiveSelfie)
+                            }
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                                Image(
+                                    bitmap = selfieBitmap!!.asImageBitmap(),
+                                    contentDescription = strings.takeLiveSelfie,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(160.dp)
+                                        .clip(CircleShape)
+                                )
+                                TextButton(onClick = { selfieBitmap = null }) {
+                                    Text(strings.retakeLiveSelfie)
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            item {
-                BigPinkButton(
-                    text = "Submit Verification",
-                    loading = busy,
-                    enabled = selfieBitmap != null && docBitmap != null,
-                    testTag = "verify_submit_btn",
-                    onClick = {
-                        val selfie = selfieBitmap ?: return@BigPinkButton
-                        val summary = "$docType • ${user.displayName} • ${docNumberOrNote.ifBlank { "Document uploaded" }}"
-                        onSubmitVerification(docType, summary, docBitmap, selfie)
+                if (validationError != null) {
+                    item {
+                        Text(
+                            text = validationError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                )
+                }
+
+                item {
+                    BigPinkButton(
+                        text = strings.submitVerification,
+                        loading = busy,
+                        testTag = "verify_submit_btn",
+                        onClick = {
+                            if (docFullName.trim().isBlank() ||
+                                nidLast4.trim().length != 4 ||
+                                docBitmap == null ||
+                                selfieBitmap == null
+                            ) {
+                                validationError = strings.pleaseFillAllFields
+                                onShowMessage(strings.pleaseFillAllFields)
+                            } else {
+                                validationError = null
+                                onSubmitVerification(docType, docFullName.trim(), nidLast4.trim(), docBitmap, selfieBitmap)
+                            }
+                        }
+                    )
+                }
             }
         }
     }
 }
 
-@Composable
-private fun TextButtonRow(onRetake: () -> Unit) {
-    androidx.compose.material3.TextButton(onClick = onRetake) {
-        Text("Retake Live Selfie")
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WithdrawScreen(
     user: UserPrivate,
+    appConfig: AppConfig,
     myWithdraws: List<WithdrawRequest>,
     busy: Boolean,
     strings: UiStrings,
@@ -869,8 +1002,17 @@ fun WithdrawScreen(
     BackHandler(onBack = onBack)
 
     var selectedMethod by remember { mutableStateOf(WithdrawMethod.BKASH) }
-    var amountInput by remember { mutableStateOf("1000") }
+    var methodDropdownExpanded by remember { mutableStateOf(false) }
+    var amountInput by remember(user.withdrawBalanceTaka) {
+        mutableStateOf(if (user.withdrawBalanceTaka >= 1000L) "1000" else user.withdrawBalanceTaka.toString())
+    }
     var accountDetail by remember(user.phoneNumber) { mutableStateOf(user.phoneNumber) }
+
+    val parsedAmount = amountInput.toLongOrNull() ?: 0L
+    val feePercent = appConfig.feePercentFor(selectedMethod)
+    val feeTaka = ((parsedAmount.toDouble() * feePercent) / 100.0).roundToLong().coerceAtLeast(0L)
+    val netTaka = (parsedAmount - feeTaka).coerceAtLeast(0L)
+    val feePercentFormatted = if (feePercent % 1.0 == 0.0) feePercent.toInt().toString() else feePercent.toString()
 
     Column(
         modifier = Modifier
@@ -881,7 +1023,7 @@ fun WithdrawScreen(
             title = { Text(strings.withdrawBalance, fontWeight = FontWeight.Bold) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
                 }
             }
         )
@@ -898,15 +1040,15 @@ fun WithdrawScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Available Withdraw Balance", style = MaterialTheme.typography.labelLarge)
+                        Text(strings.availableWithdrawBalanceLabel, style = MaterialTheme.typography.labelLarge)
                         Text(
-                            text = "${user.withdrawBalanceTaka} Taka",
+                            text = "${user.withdrawBalanceTaka} ${strings.takaUnit}",
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = KothaPink
                         )
                         Text(
-                            text = "Locked (Pending): ${user.lockedWithdrawBalanceTaka} Taka • Minimum Withdraw: 1000 Taka",
+                            text = strings.lockedMinWithdrawFormat(user.lockedWithdrawBalanceTaka),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -924,7 +1066,7 @@ fun WithdrawScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                 Text(
-                                    text = "Taka tulte hole age Verify koro",
+                                    text = strings.verifyBeforeWithdrawTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.error
@@ -937,31 +1079,71 @@ fun WithdrawScreen(
                         }
                     }
                 }
+            } else if (user.withdrawBalanceTaka < 1000L) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text(
+                                text = strings.minWithdrawRequiredMsg,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
             } else {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Select Payout Method", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            WithdrawMethod.entries.forEach { method ->
-                                FilterChip(
-                                    selected = selectedMethod == method,
-                                    onClick = {
-                                        selectedMethod = method
-                                        accountDetail = if (method.isForeign) "" else user.phoneNumber
-                                    },
-                                    label = { Text(method.label) }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // DROPDOWN FIRST (8 Methods: 7 Domestic + Payoneer Foreign)
+                        Text(strings.selectPayoutMethodLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Box {
+                            OutlinedButton(
+                                onClick = { methodDropdownExpanded = true },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("withdraw_method_dropdown")
+                            ) {
+                                Text(
+                                    text = strings.withdrawMethodDisplay(selectedMethod),
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(
+                                expanded = methodDropdownExpanded,
+                                onDismissRequest = { methodDropdownExpanded = false }
+                            ) {
+                                WithdrawMethod.entries.forEach { method ->
+                                    DropdownMenuItem(
+                                        text = { Text(strings.withdrawMethodDisplay(method)) },
+                                        onClick = {
+                                            selectedMethod = method
+                                            accountDetail = if (method.isForeign) "" else user.phoneNumber
+                                            methodDropdownExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
 
                         OutlinedTextField(
                             value = amountInput,
                             onValueChange = { amountInput = it.filter { ch -> ch.isDigit() }.take(7) },
-                            label = { Text("Amount (Taka, min 1000)") },
+                            label = { Text(strings.amountInputLabel) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("withdraw_amount_input")
                         )
 
                         OutlinedTextField(
@@ -969,22 +1151,39 @@ fun WithdrawScreen(
                             onValueChange = { accountDetail = it.take(120) },
                             label = {
                                 Text(
-                                    if (selectedMethod.isForeign) "Payoneer Email (Foreign Payout)"
-                                    else "${selectedMethod.code} Phone Number"
+                                    if (selectedMethod.isForeign) strings.payoneerEmailLabel
+                                    else strings.methodNumberLabelFormat(strings.paymentMethodShort(selectedMethod.code))
                                 )
                             },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (selectedMethod.isForeign) KeyboardType.Email else KeyboardType.Phone
+                            ),
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("withdraw_account_input")
                         )
+
+                        if (parsedAmount >= 1000L) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = strings.withdrawSummaryFormat(parsedAmount, feePercentFormatted, feeTaka, netTaka),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
 
                         BigPinkButton(
                             text = strings.withdrawAction,
                             loading = busy,
                             testTag = "submit_withdraw_btn",
                             onClick = {
-                                val amt = amountInput.toLongOrNull() ?: 0L
-                                onSubmitWithdraw(amt, selectedMethod, accountDetail)
+                                onSubmitWithdraw(parsedAmount, selectedMethod, accountDetail)
                             }
                         )
                     }
@@ -993,9 +1192,111 @@ fun WithdrawScreen(
 
             if (myWithdraws.isNotEmpty()) {
                 item {
-                    Text("Withdraw History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(strings.withdrawHistoryTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 items(myWithdraws, key = { it.id }) { req ->
+                    WithdrawHistoryRow(req = req, strings = strings)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WithdrawHistoryRow(req: WithdrawRequest, strings: UiStrings) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${req.amountTaka} ${strings.takaUnit} • ${strings.withdrawMethodShort(req.method)}",
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = req.accountDetail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (req.netAmountTaka > 0L) {
+                    val pct = if (req.feePercent % 1.0 == 0.0) req.feePercent.toInt().toString() else req.feePercent.toString()
+                    Text(
+                        text = strings.withdrawSummaryFormat(req.amountTaka, pct, req.feeTaka, req.netAmountTaka),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+            PillBadge(
+                text = strings.withdrawStatusDisplay(req.status),
+                containerColor = when (req.status) {
+                    "MONEY_SENT" -> Color(0xFFD1FAE5)
+                    "REJECTED" -> MaterialTheme.colorScheme.errorContainer
+                    else -> MaterialTheme.colorScheme.secondaryContainer
+                },
+                contentColor = when (req.status) {
+                    "MONEY_SENT" -> Color(0xFF065F46)
+                    "REJECTED" -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.secondary
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BlockListScreen(
+    blockedLinks: List<BlockedLink>,
+    strings: UiStrings,
+    onBack: () -> Unit,
+    onUnblock: (BlockedLink) -> Unit
+) {
+    BackHandler(onBack = onBack)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        TopAppBar(
+            title = { Text(strings.blockList, fontWeight = FontWeight.Bold) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.backLabel)
+                }
+            }
+        )
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (blockedLinks.isEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = strings.blockListEmpty,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    }
+                }
+            } else {
+                items(blockedLinks, key = { it.id }) { item ->
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1003,27 +1304,32 @@ fun WithdrawScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column {
-                                Text("${req.amountTaka} Taka • ${req.method}", fontWeight = FontWeight.Bold)
-                                Text(req.accountDetail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            PillBadge(
-                                text = req.status,
-                                containerColor = when (req.status) {
-                                    "MONEY_SENT" -> Color(0xFFD1FAE5)
-                                    "REJECTED" -> MaterialTheme.colorScheme.errorContainer
-                                    else -> MaterialTheme.colorScheme.secondaryContainer
-                                },
-                                contentColor = when (req.status) {
-                                    "MONEY_SENT" -> Color(0xFF065F46)
-                                    "REJECTED" -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.secondary
+                            UserAvatar(avatarUrl = item.blockedAvatar, size = 48.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.blockedName.ifBlank { item.blockedId },
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (item.blockedCountry.isNotBlank()) {
+                                    Text(
+                                        text = item.blockedCountry,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
-                            )
+                            }
+                            OutlinedButton(
+                                onClick = { onUnblock(item) },
+                                modifier = Modifier.testTag("unblock_btn_${item.blockedId}")
+                            ) {
+                                Text(strings.unblockLabel)
+                            }
                         }
                     }
                 }

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.UiStrings
 import com.example.model.KothaConstants
 import com.example.ui.theme.OnlineGreen
 import com.example.ui.theme.VerifiedBlue
@@ -220,6 +221,7 @@ fun VerifiedNameRow(
 @Composable
 fun ReportDialog(
     targetName: String,
+    strings: UiStrings,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
@@ -233,11 +235,11 @@ fun ReportDialog(
                 tint = MaterialTheme.colorScheme.error
             )
         },
-        title = { Text("Report $targetName") },
+        title = { Text(strings.reportTitleFormat(targetName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Only this reported interaction will be sent for Admin safety review.",
+                    text = strings.reportEvidenceNotice,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -255,7 +257,10 @@ fun ReportDialog(
                             selected = selectedReason == reason,
                             onClick = { selectedReason = reason }
                         )
-                        Text(text = reason, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = strings.reportReasonDisplay(reason),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             }
@@ -265,12 +270,12 @@ fun ReportDialog(
                 onClick = { onSubmit(selectedReason) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) {
-                Text("Submit Report")
+                Text(strings.submitReportLabel)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(strings.cancelLabel)
             }
         }
     )

@@ -40,7 +40,7 @@ jobs:
             echo "KEYSTORE_SOURCE=GitHub Secret DEBUG_KEYSTORE_BASE64" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "KEYSTORE_SOURCE=Repository debug.keystore.base64" >> "$GITHUB_ENV"
+            echo "KEYSTORE_SOURCE=debug.keystore.base64" >> "$GITHUB_ENV"
           fi
           if [ ! -s debug.keystore ]; then
             rm -f debug.keystore
@@ -62,18 +62,20 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ] && [ ! -f app/google-services.json ]; then
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             if printf '%s' "$GOOGLE_SERVICES_JSON" | grep -q '^{'; then
               printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
             else
               printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
             fi
-          fi
-          if [ -f app/google-services.json ]; then
-            echo "GS_STATUS=Present (Firebase config bundled)" >> "$GITHUB_ENV"
-            grep -E '"project_id"|"package_name"|"certificate_hash"' app/google-services.json || true
+            echo "GS_STATUS=Present (from GitHub Secret GOOGLE_SERVICES_JSON)" >> "$GITHUB_ENV"
+          elif [ -f app/google-services.json ]; then
+            echo "GS_STATUS=Present (from repository app/google-services.json)" >> "$GITHUB_ENV"
           else
             echo "GS_STATUS=MISSING (Add GOOGLE_SERVICES_JSON secret in GitHub Repo Settings)" >> "$GITHUB_ENV"
+          fi
+          if [ -f app/google-services.json ]; then
+            grep -E '"project_id"|"package_name"|"certificate_hash"' app/google-services.json || true
           fi
 
       - name: Set up Gradle
@@ -84,7 +86,9 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          ADMIN_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
           ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain --stacktrace \
+            -PADMIN_PANEL_URL="$ADMIN_URL" \
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.configuration-cache=false
 
@@ -92,19 +96,21 @@ jobs:
         run: |
           APK_PATH="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
           test -f "$APK_PATH"
-          cp "$APK_PATH" Kotha-Kotha-Bolo.apk
-          keytool -printcert -jarfile Kotha-Kotha-Bolo.apk | grep -E "SHA1:|SHA256:" || true
+          cp "$APK_PATH" BaatKiya-Video-Chat.apk
+          keytool -printcert -jarfile BaatKiya-Video-Chat.apk | grep -E "SHA1:|SHA256:" || true
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0-${{ github.run_number }}
-          name: Kotha - Kotha Bolo v1.0.${{ github.run_number }}
+          name: BaatKiya - Video Chat v1.0.${{ github.run_number }}
           make_latest: true
-          files: Kotha-Kotha-Bolo.apk
+          files: BaatKiya-Video-Chat.apk
           body: |
-            Direct Android APK for **Kotha - Kotha Bolo** (18+).
-            Tap **Kotha-Kotha-Bolo.apk** below to download and install on your Android phone.
+            Direct Android APK for **BaatKiya - Video Chat** (18+).
+            Tap **BaatKiya-Video-Chat.apk** below to download and install on your Android phone.
+
+            **Admin Website URL:** `https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/`
 
             **Build Signing & Config Info:**
             - Keystore Source: `${{ env.KEYSTORE_SOURCE }}`
@@ -115,6 +121,6 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Kotha-Kotha-Bolo-APK
-          path: Kotha-Kotha-Bolo.apk
+          name: BaatKiya-Video-Chat-APK
+          path: BaatKiya-Video-Chat.apk
           if-no-files-found: error

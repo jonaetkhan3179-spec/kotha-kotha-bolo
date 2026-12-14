@@ -40,6 +40,7 @@
         "subscriptionEndDateMs": { "type": "integer" },
         "subscriptionCancelled": { "type": "boolean" },
         "verified": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
         "verificationStatus": { "type": "string", "enum": ["NONE", "PENDING", "APPROVED", "REJECTED"] },
         "verificationRejectReason": { "type": "string" },
         "topTalker": { "type": "boolean" },
@@ -51,6 +52,7 @@
         "banLevel": { "type": "integer" },
         "bannedUntilMs": { "type": "integer" },
         "warningMessage": { "type": "string" },
+        "fakeTrxAttempts": { "type": "integer" },
         "blockedUids": { "type": "array" },
         "friendedUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time", "description": "ServerTimestamp" },
@@ -77,6 +79,7 @@
         "online": { "type": "boolean" },
         "freeNow": { "type": "boolean" },
         "verified": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
         "topTalker": { "type": "boolean" },
         "showStatsPublicly": { "type": "boolean" },
         "totalTalkMinutes": { "type": "integer" },
@@ -186,10 +189,14 @@
         "userName": { "type": "string" },
         "profileAvatar": { "type": "string" },
         "age": { "type": "integer" },
+        "dob": { "type": "string" },
+        "phone": { "type": "string" },
         "docType": { "type": "string", "enum": ["NID", "BIRTH_CERT"] },
         "docFullName": { "type": "string" },
         "nidLast4": { "type": "string" },
         "docSummary": { "type": "string" },
+        "documentPhotoURL": { "type": "string" },
+        "selfiePhotoURL": { "type": "string" },
         "docPhotoBase64": { "type": "string" },
         "selfiePhotoBase64": { "type": "string" },
         "selfieCaptured": { "type": "boolean" },
@@ -235,9 +242,11 @@
         "coinsAdded": { "type": "integer" },
         "validityDays": { "type": "integer" },
         "paymentMethod": { "type": "string", "enum": ["BKASH", "NAGAD", "ROCKET", "BANK", "MCASH", "UPAY", "TAP", "VISA", "MASTERCARD"] },
-        "paymentChannel": { "type": "string", "enum": ["PERSONAL", "CARD"] },
+        "paymentChannel": { "type": "string", "enum": ["PERSONAL", "CARD", "BANK"] },
         "trxId": { "type": "string" },
         "senderNumber": { "type": "string" },
+        "screenshotPhotoURL": { "type": "string" },
+        "screenshotPhotoBase64": { "type": "string" },
         "discountApplied": { "type": "boolean" },
         "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
         "rejectReason": { "type": "string" },
@@ -340,6 +349,19 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["maintenanceMode", "updatedAt"]
+    },
+    "UsedTrxId": {
+      "title": "UsedTrxId",
+      "description": "Deduplicated TrxID registry preventing duplicate payment claims.",
+      "type": "object",
+      "properties": {
+        "trxId": { "type": "string" },
+        "userId": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "paymentRequestId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trxId", "userId", "paymentMethod", "paymentRequestId", "createdAt"]
     }
   },
   "firestore": {
@@ -395,9 +417,13 @@
       "schema": { "$ref": "#/entities/UserNotification" },
       "description": "User status notifications."
     },
+    "/usedTrxIds/{trxKey}": {
+      "schema": { "$ref": "#/entities/UsedTrxId" },
+      "description": "Unique TrxID reservation records preventing reuse across requests."
+    },
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Global pricing, payment settings, maintenance toggle, and notice banner."
+      "description": "Global pricing, payment settings, maintenance toggle, and public status gate."
     }
   }
 }

@@ -191,7 +191,10 @@ fun MainAppContent(
                             Spacer(Modifier.height(16.dp))
                             BigPinkButton(
                                 text = strings.logout,
-                                onClick = { signOut(credentialManager, scope) }
+                                onClick = {
+                                    viewModel.setOnlinePresence(false)
+                                    signOut(credentialManager, scope)
+                                }
                             )
                         }
                     }
@@ -222,14 +225,20 @@ fun MainAppContent(
                             MaintenanceGate(
                                 message = appConfig.maintenanceMessage.ifBlank { strings.defaultMaintenanceMessage },
                                 logoutLabel = strings.logout,
-                                onLogout = { signOut(credentialManager, scope) }
+                                onLogout = {
+                                    viewModel.setOnlinePresence(false)
+                                    signOut(credentialManager, scope)
+                                }
                             )
                         } else if (user.isBannedNow() || reportsCount >= 3) {
                             BannedGate(
                                 title = strings.accountRestrictedTitle,
                                 warning = user.warningMessage.ifBlank { strings.defaultBannedMessage },
                                 logoutLabel = strings.logout,
-                                onLogout = { signOut(credentialManager, scope) }
+                                onLogout = {
+                                    viewModel.setOnlinePresence(false)
+                                    signOut(credentialManager, scope)
+                                }
                             )
                         } else {
                             val call = activeCall
@@ -430,7 +439,7 @@ fun MainAppContent(
                                             onOpenVerify = { subScreen = SubScreen.Verify },
                                             onOpenWithdraw = {
                                                 when {
-                                                    !user.verified -> {
+                                                    !user.effectiveVerified() -> {
                                                         viewModel.showMessage(strings.verifyBeforeWithdrawTitle)
                                                         subScreen = SubScreen.Verify
                                                     }
@@ -641,13 +650,7 @@ fun MainAppContent(
                                                                     myPaymentRequests = myPaymentRequests,
                                                                     strings = strings,
                                                                     busy = busy,
-                                                                    onBuyCoinsInstant = { pkg, price, method, channel ->
-                                                                        viewModel.buyCoinsInstant(user, pkg, price, method, channel, strings)
-                                                                    },
-                                                                    onBuySubscribeInstant = { pkg, price, method, channel ->
-                                                                        viewModel.buySubscriptionInstant(user, pkg, price, method, channel, strings)
-                                                                    },
-                                                                    onSubmitPersonalPayment = { kind, pkgId, pkgName, amt, coins, days, method, trxId, senderNum, onDone ->
+                                                                    onSubmitPersonalPayment = { kind, pkgId, pkgName, amt, coins, days, method, trxId, senderNum, screenshotBmp, onDone ->
                                                                         viewModel.submitPersonalPaymentRequest(
                                                                             user = user,
                                                                             kind = kind,
@@ -659,6 +662,7 @@ fun MainAppContent(
                                                                             method = method,
                                                                             trxId = trxId,
                                                                             senderNumber = senderNum,
+                                                                            screenshotBitmap = screenshotBmp,
                                                                             strings = strings,
                                                                             onDone = onDone
                                                                         )
@@ -703,7 +707,10 @@ fun MainAppContent(
                                                                         }
                                                                     },
                                                                     onShowMessage = { msg -> viewModel.showMessage(msg) },
-                                                                    onLogout = { signOut(credentialManager, scope) }
+                                                                    onLogout = {
+                                                                        viewModel.setOnlinePresence(false)
+                                                                        signOut(credentialManager, scope)
+                                                                    }
                                                                 )
                                                             }
                                                         }

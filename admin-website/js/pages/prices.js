@@ -1,4 +1,5 @@
-import { db, doc, setDoc, serverTimestamp, toast } from "../firebase-init.js";
+import { db, doc, setDoc, serverTimestamp, escapeHtml, toast } from "../firebase-init.js";
+import { t } from "../i18n.js";
 
 const COIN_PACKS = [
   { id: "coin_80", label: "100 Coins (7 Days)" },
@@ -23,29 +24,29 @@ export function renderPrices(container, ctx) {
   container.innerHTML = `
     <div class="grid-2">
       <div class="panel">
-        <h3>Coin Package Prices (Taka)</h3>
+        <h3>${escapeHtml(t("pricesCoinHeading"))}</h3>
         ${COIN_PACKS.map(
           (p, i) => `
           <div class="field">
             <label>${p.label}</label>
-            <input type="number" class="coin-price-input" min="1" value="${Number(coinPrices[i] ?? 100)}" />
+            <input type="number" id="coin-price-${i}" class="coin-price-input" min="1" value="${Number(coinPrices[i] ?? 100)}" />
           </div>
         `
         ).join("")}
       </div>
       <div class="panel">
-        <h3>Subscribe Package Prices (Taka)</h3>
+        <h3>${escapeHtml(t("pricesSubHeading"))}</h3>
         ${SUB_PACKS.map(
           (p, i) => `
           <div class="field">
             <label>${p.label}</label>
-            <input type="number" class="sub-price-input" min="1" value="${Number(subPrices[i] ?? 500)}" />
+            <input type="number" id="sub-price-${i}" class="sub-price-input" min="1" value="${Number(subPrices[i] ?? 500)}" />
           </div>
         `
         ).join("")}
       </div>
     </div>
-    <button id="save-prices-btn" class="btn btn-primary">Save All Package Prices</button>
+    <button id="save-prices-btn" class="btn btn-primary">${escapeHtml(t("pricesSaveBtn"))}</button>
   `;
 
   document.getElementById("save-prices-btn").onclick = async () => {
@@ -66,9 +67,9 @@ export function renderPrices(container, ctx) {
         },
         { merge: true }
       );
-      toast("Package prices updated immediately!");
+      toast(t("pricesSavedToast"));
     } catch (err) {
-      toast(`Error: ${err.message}`);
+      toast(`${t("commonError")}: ${err.message}`);
     }
   };
 }

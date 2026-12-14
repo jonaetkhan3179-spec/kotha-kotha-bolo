@@ -1,9 +1,11 @@
+import { t } from "./i18n.js";
 import { renderDashboard } from "./pages/dashboard.js";
 import { renderVerifications } from "./pages/verifications.js";
 import { renderReports } from "./pages/reports.js";
 import { renderUsers } from "./pages/users.js";
 import { renderWithdraws } from "./pages/withdraws.js";
 import { renderPayments } from "./pages/payments.js";
+import { renderGifts } from "./pages/gifts.js";
 import { renderLiveUsers } from "./pages/live.js";
 import { renderMoneyReport } from "./pages/money.js";
 import { renderNotice } from "./pages/notice.js";
@@ -14,109 +16,130 @@ import { renderAppStatus } from "./pages/app-status.js";
 import { renderAdminSettings } from "./pages/admin-settings.js";
 
 /**
- * Modular Page Registry.
- * To add more pages later, create js/pages/<name>.js and append an entry here.
+ * Modular Page Registry with bilingual titles and separate Coin, Subscribe & Gift views.
  */
 export const PAGES = [
   {
     id: "dashboard",
-    title: "Dashboard",
-    subtitle: "Overview & quick actions",
+    title: () => t("page_dashboard_title"),
+    subtitle: () => t("page_dashboard_sub"),
     mainAdminOnly: false,
     render: renderDashboard
   },
   {
     id: "verifications",
-    title: "Verification Requests",
-    subtitle: "NID, Birth Cert & Live Selfie review",
+    title: () => t("page_verifications_title"),
+    subtitle: () => t("page_verifications_sub"),
     mainAdminOnly: false,
     render: renderVerifications
   },
   {
     id: "reports",
-    title: "Report List",
-    subtitle: "Reported excerpts & safety actions",
+    title: () => t("page_reports_title"),
+    subtitle: () => t("page_reports_sub"),
     mainAdminOnly: false,
     render: renderReports
   },
   {
     id: "users",
-    title: "User List",
-    subtitle: "Search users, history & ban control",
+    title: () => t("page_users_title"),
+    subtitle: () => t("page_users_sub"),
     mainAdminOnly: false,
     render: renderUsers
   },
   {
+    id: "coin-requests",
+    title: () => t("page_coinRequests_title"),
+    subtitle: () => t("page_coinRequests_sub"),
+    mainAdminOnly: true,
+    render: (container, ctx) => renderPayments(container, ctx, "COIN")
+  },
+  {
+    id: "subscribe-requests",
+    title: () => t("page_subscribeRequests_title"),
+    subtitle: () => t("page_subscribeRequests_sub"),
+    mainAdminOnly: true,
+    render: (container, ctx) => renderPayments(container, ctx, "SUBSCRIBE")
+  },
+  {
     id: "withdraws",
-    title: "Withdraw Requests",
-    subtitle: "Approve, Money Sent or Reject payouts",
+    title: () => t("page_withdraws_title"),
+    subtitle: () => t("page_withdraws_sub"),
     mainAdminOnly: true,
     render: renderWithdraws
   },
   {
-    id: "payments",
-    title: "Coin / Subscribe Requests",
-    subtitle: "Check Personal TrxID & activate packs",
+    id: "gifts",
+    title: () => t("page_gifts_title"),
+    subtitle: () => t("page_gifts_sub"),
     mainAdminOnly: true,
-    render: renderPayments
-  },
-  {
-    id: "live",
-    title: "Live Users",
-    subtitle: "Online count & member status",
-    mainAdminOnly: false,
-    render: renderLiveUsers
+    render: renderGifts
   },
   {
     id: "money",
-    title: "Money Report",
-    subtitle: "Coins, Subscribe & 40/60 Gift split",
+    title: () => t("page_money_title"),
+    subtitle: () => t("page_money_sub"),
     mainAdminOnly: true,
     render: renderMoneyReport
   },
   {
+    id: "live",
+    title: () => t("page_live_title"),
+    subtitle: () => t("page_live_sub"),
+    mainAdminOnly: false,
+    render: renderLiveUsers
+  },
+  {
     id: "notice",
-    title: "Notice / Banner",
-    subtitle: "Update in-app notice banner",
+    title: () => t("page_notice_title"),
+    subtitle: () => t("page_notice_sub"),
     mainAdminOnly: false,
     render: renderNotice
   },
   {
     id: "prices",
-    title: "Price Change",
-    subtitle: "Edit Coin & Subscribe prices",
+    title: () => t("page_prices_title"),
+    subtitle: () => t("page_prices_sub"),
     mainAdminOnly: false,
     render: renderPrices
   },
   {
     id: "toptalkers",
-    title: "Top Talker List",
-    subtitle: "10% Discount eligibility toggle",
+    title: () => t("page_toptalkers_title"),
+    subtitle: () => t("page_toptalkers_sub"),
     mainAdminOnly: false,
     render: renderTopTalkers
   },
   {
     id: "payment-settings",
-    title: "Payment Settings",
-    subtitle: "Payment methods, Visa/Mastercard & fees",
+    title: () => t("page_paymentSettings_title"),
+    subtitle: () => t("page_paymentSettings_sub"),
     mainAdminOnly: true,
     render: renderPaymentSettings
   },
   {
     id: "app-status",
-    title: "App ON / OFF",
-    subtitle: "Maintenance toggle & message",
+    title: () => t("page_appStatus_title"),
+    subtitle: () => t("page_appStatus_sub"),
     mainAdminOnly: false,
     render: renderAppStatus
   },
   {
     id: "admin-settings",
-    title: "Admin Settings",
-    subtitle: "Phone OTP, Password, Devices & Mods",
+    title: () => t("page_adminSettings_title"),
+    subtitle: () => t("page_adminSettings_sub"),
     mainAdminOnly: true,
     render: renderAdminSettings
   }
 ];
+
+export function resolvePageTitle(page) {
+  return typeof page.title === "function" ? page.title() : page.title;
+}
+
+export function resolvePageSubtitle(page) {
+  return typeof page.subtitle === "function" ? page.subtitle() : page.subtitle;
+}
 
 export function getAccessiblePages(isMainAdmin) {
   return PAGES.filter((p) => !p.mainAdminOnly || isMainAdmin);

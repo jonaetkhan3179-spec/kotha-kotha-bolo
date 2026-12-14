@@ -167,7 +167,7 @@ class AiRepository {
         return try {
             val candidateLines = candidates.take(15).joinToString("\n") { c ->
                 "id=${c.userId}, name=${c.displayName}, gender=${c.gender}, age=${c.age}, " +
-                    "lang=${c.ownLanguage}, verified=${c.verified}, country=${c.country}"
+                    "lang=${c.ownLanguage}, verified=${c.effectiveVerified()}, country=${c.country}"
             }
             val prompt = """
                 Rank these candidate match profiles for user:
@@ -199,7 +199,7 @@ class AiRepository {
             throw e
         } catch (e: Exception) {
             Log.w(AI_TAG, "AI match ranking fallback to default priority order", e)
-            candidates.sortedByDescending { it.verified }
+            candidates.sortedByDescending { it.effectiveVerified() }
         }
     }
 

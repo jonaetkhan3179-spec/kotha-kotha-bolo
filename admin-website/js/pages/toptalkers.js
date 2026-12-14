@@ -1,12 +1,14 @@
 import {
   db,
   doc,
+  getDoc,
   writeBatch,
   serverTimestamp,
   escapeHtml,
   fmtTaka,
   toast
 } from "../firebase-init.js";
+import { t } from "../i18n.js";
 
 export function renderTopTalkers(container, ctx) {
   const { data, isMainAdmin } = ctx;
@@ -20,13 +22,11 @@ export function renderTopTalkers(container, ctx) {
 
   container.innerHTML = `
     <div class="panel">
-      <h3>Top Talker List (${activeTopCount} active)</h3>
-      <p class="muted small">
-        Users ranked by talk minutes and gifts received. Verified Top Talkers automatically receive <strong>10% OFF</strong> on Coin & Subscribe purchases inside the app.
-      </p>
+      <h3>${escapeHtml(t("topHeading", { count: activeTopCount }))}</h3>
+      <p class="muted small">${escapeHtml(t("topDesc"))}</p>
       ${
         !isMainAdmin
-          ? `<div class="alert alert-info">Read-only view: Only Main Admin can toggle Top Talker status and 10% discount eligibility.</div>`
+          ? `<div class="alert alert-info">${escapeHtml(t("topReadOnly"))}</div>`
           : ""
       }
       <div class="table-wrap" style="margin-top:12px">
@@ -34,23 +34,24 @@ export function renderTopTalkers(container, ctx) {
           <thead>
             <tr>
               <th>#</th>
-              <th>User</th>
-              <th>Verified</th>
-              <th>Talk Minutes</th>
-              <th>Gifts Received</th>
-              <th>10% Discount</th>
-              <th>Action</th>
+              <th>${escapeHtml(t("commonUser"))}</th>
+              <th>${escapeHtml(t("commonVerified"))}</th>
+              <th>${escapeHtml(t("topMinutes"))}</th>
+              <th>${escapeHtml(t("topGiftsRecv"))}</th>
+              <th>${escapeHtml(t("topDiscount"))}</th>
+              <th>${escapeHtml(t("commonAction"))}</th>
             </tr>
           </thead>
           <tbody>
             ${
               users.length === 0
-                ? `<tr><td colspan="7" class="muted">No users found.</td></tr>`
+                ? `<tr><td colspan="7" class="muted">${escapeHtml(t("topNone"))}</td></tr>`
                 : users
                     .slice(0, 50)
                     .map((u, idx) => {
                       const uid = u.userId || u.id;
-                      const eligible = Boolean(u.topTalker && u.verified);
+                      const isVer = Boolean(u.verified || u.isVerified);
+                      const eligible = Boolean(u.topTalker && isVer);
                       return `
                         <tr>
                           <td><strong>#${idx + 1}</strong></td>
@@ -63,17 +64,17 @@ export function renderTopTalkers(container, ctx) {
                               </div>
                             </div>
                           </td>
-                          <td>${u.verified ? `<span class="pill pill-ok">Blue Tick</span>` : `<span class="pill pill-warn">No</span>`}</td>
+                          <td>${isVer ? `<span class="pill pill-ok">${escapeHtml(t("commonVerified"))}</span>` : `<span class="pill pill-warn">${escapeHtml(t("commonNo"))}</span>`}</td>
                           <td>${Number(u.totalTalkMinutes || 0)} min</td>
                           <td>${fmtTaka(u.totalGiftsReceived || 0)}</td>
-                          <td>${eligible ? `<span class="pill pill-purple">10% OFF Active</span>` : u.topTalker ? `<span class="pill pill-warn">Needs Verify</span>` : `<span class="muted small">Off</span>`}</td>
+                          <td>${eligible ? `<span class="pill pill-purple">${escapeHtml(t("topActive"))}</span>` : u.topTalker ? `<span class="pill pill-warn">${escapeHtml(t("topNeedsVerify"))}</span>` : `<span class="muted small">${escapeHtml(t("topOff"))}</span>`}</td>
                           <td>
                             ${
                               isMainAdmin
                                 ? `<button class="btn btn-sm ${u.topTalker ? "btn-danger" : "btn-success"} toggle-top-btn" data-uid="${escapeHtml(uid)}" data-next="${!u.topTalker}">
-                                    ${u.topTalker ? "Remove Top Talker" : "Mark Top Talker"}
+                                    ${escapeHtml(u.topTalker ? t("topRemoveBtn") : t("topAddBtn"))}
                                   </button>`
-                                : `<span class="muted small">Main Admin Only</span>`
+                                : `<span class="muted small">${escapeHtml(t("mainAdminOnly"))}</span>`
                             }
                           </td>
                         </tr>
@@ -101,16 +102,21 @@ export function renderTopTalkers(container, ctx) {
         currentTopUids.delete(uid);
       }
 
+      btn.disabled = true;
       try {
+        const pubRef = doc(db, "public_profiles", uid);
+        const pubSnap = await getDoc(pubRef);
         const batch = writeBatch(db);
         batch.update(doc(db, "users", uid), {
           topTalker: nextVal,
           updatedAt: serverTimestamp()
         });
-        batch.update(doc(db, "public_profiles", uid), {
-          topTalker: nextVal,
-          updatedAt: serverTimestamp()
-        });
+        if (pubSnap.exists()) {
+          batch.update(pubRef, {
+            topTalker: nextVal,
+            updatedAt: serverTimestamp()
+          });
+        }
         batch.set(
           doc(db, "app_config", "global"),
           {
@@ -121,9 +127,10 @@ export function renderTopTalkers(container, ctx) {
           { merge: true }
         );
         await batch.commit();
-        toast(nextVal ? "Marked as Top Talker (10% discount enabled for verified user)" : "Removed from Top Talker list");
+        toast(nextVal ? t("topActive") : t("topRemoveBtn"));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });

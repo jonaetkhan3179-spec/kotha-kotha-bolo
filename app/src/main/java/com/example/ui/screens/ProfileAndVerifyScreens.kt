@@ -169,7 +169,7 @@ fun PublicProfileScreen(
                 UserAvatar(
                     avatarUrl = profile.avatarUrl,
                     size = 132.dp,
-                    verified = profile.verified,
+                    verified = profile.effectiveVerified(),
                     online = profile.online,
                     contentDescription = profile.displayName,
                     onClick = { showFullPhoto = true }
@@ -180,7 +180,7 @@ fun PublicProfileScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     VerifiedNameRow(
                         name = "${profile.displayName}, ${profile.age}",
-                        verified = profile.verified,
+                        verified = profile.effectiveVerified(),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
@@ -394,9 +394,9 @@ fun MyProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        UserAvatar(avatarUrl = user.avatarUrl, size = 76.dp, verified = user.verified, online = true)
+                        UserAvatar(avatarUrl = user.avatarUrl, size = 76.dp, verified = user.effectiveVerified(), online = true)
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            VerifiedNameRow(name = "${user.displayName}, ${user.age}", verified = user.verified)
+                            VerifiedNameRow(name = "${user.displayName}, ${user.age}", verified = user.effectiveVerified())
                             Text("${user.country} • ${strings.languageDisplayName(user.ownLanguage)}", style = MaterialTheme.typography.bodySmall)
                             Text(user.aboutMe.ifBlank { strings.noBioYet }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -417,7 +417,7 @@ fun MyProfileScreen(
                         }
                     }
                 }
-            } else if (user.verificationStatus == "REJECTED" && !user.verified) {
+            } else if (user.verificationStatus == "REJECTED" && !user.effectiveVerified()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -486,9 +486,9 @@ fun MyProfileScreen(
                 ) {
                     Button(
                         onClick = onOpenVerify,
-                        enabled = !user.verified,
+                        enabled = !user.effectiveVerified(),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (user.verified) VerifiedBlue else KothaPurple
+                            containerColor = if (user.effectiveVerified()) VerifiedBlue else KothaPurple
                         ),
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier.weight(1f).height(50.dp).testTag("my_profile_verify_btn")
@@ -497,7 +497,7 @@ fun MyProfileScreen(
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = when {
-                                user.verified -> strings.verifiedBadge
+                                user.effectiveVerified() -> strings.verifiedBadge
                                 user.verificationStatus == "PENDING" -> strings.pendingShort
                                 else -> strings.verifyNow
                             }
@@ -589,7 +589,7 @@ fun EditProfileScreen(
                 UserAvatar(
                     avatarUrl = avatarUrl,
                     size = 112.dp,
-                    verified = user.verified,
+                    verified = user.effectiveVerified(),
                     onClick = {
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
@@ -619,10 +619,10 @@ fun EditProfileScreen(
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it.take(60) },
-                    enabled = !user.verified,
+                    enabled = !user.effectiveVerified(),
                     label = { Text(strings.nameLabel) },
                     supportingText = {
-                        if (user.verified) {
+                        if (user.effectiveVerified()) {
                             Text(strings.verifiedNameLockedHint)
                         }
                     },
@@ -1055,7 +1055,7 @@ fun WithdrawScreen(
                 }
             }
 
-            if (!user.verified) {
+            if (!user.effectiveVerified()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -1338,7 +1338,7 @@ fun BlockListScreen(
     }
 }
 
-private fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
+internal fun decodeScaledBitmap(context: Context, uri: Uri): Bitmap? {
     return try {
         val stream = context.contentResolver.openInputStream(uri) ?: return null
         val original = BitmapFactory.decodeStream(stream)

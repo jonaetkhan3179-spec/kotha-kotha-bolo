@@ -29,17 +29,24 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+
+class DuplicateTrxIdException : Exception("Ei TrxID age bebohar kora hoyeche")
 
 class KothaRepository(private val db: FirebaseFirestore) {
 
@@ -91,13 +98,36 @@ class KothaRepository(private val db: FirebaseFirestore) {
                     snap.toObjects(PublicProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .filter { it.userId != uid && it.online }
                         .sortedWith(
-                            compareByDescending<PublicProfile> { it.verified }
+                            compareByDescending<PublicProfile> { it.effectiveVerified() }
                                 .thenByDescending { it.topTalker }
                                 .thenByDescending { it.freeNow }
                         )
                 }
                 .handleStreamError(uid, path, OperationType.LIST)
         )
+    }
+
+    fun observePublicMaintenanceStatus(): Flow<Pair<Boolean, String>> =
+        db.collection("app_config").document("status")
+            .snapshots()
+            .map { snap ->
+                val mode = snap.getBoolean("maintenanceMode") ?: false
+                val msg = snap.getString("maintenanceMessage").orEmpty().trim()
+                mode to msg
+            }
+            .catch { emit(false to "") }
+
+    suspend fun setOnlinePresence(uid: String, online: Boolean) {
+        if (auth.currentUser?.uid != uid) return
+        runCatching {
+            db.collection("public_profiles").document(uid).update(
+                mapOf(
+                    "online" to online,
+                    "lastOnlineAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
     }
 
     fun observeFriendships(uid: String): Flow<List<Friendship>> = flow {
@@ -363,6 +393,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "subscriptionEndDateMs" to 0L,
                 "subscriptionCancelled" to false,
                 "verified" to false,
+                "isVerified" to false,
                 "verificationStatus" to "NONE",
                 "verificationRejectReason" to "",
                 "topTalker" to false,
@@ -374,6 +405,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "banLevel" to 0L,
                 "bannedUntilMs" to 0L,
                 "warningMessage" to "",
+                "fakeTrxAttempts" to 0L,
                 "blockedUids" to emptyList<String>(),
                 "friendedUids" to emptyList<String>(),
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -394,6 +426,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 "online" to true,
                 "freeNow" to true,
                 "verified" to false,
+                "isVerified" to false,
                 "topTalker" to false,
                 "showStatsPublicly" to false,
                 "totalTalkMinutes" to 0L,
@@ -649,109 +682,42 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun purchaseCoinPackageInstant(
-        user: UserPrivate,
-        pkg: CoinPackage,
-        finalPriceTaka: Int,
-        method: PaymentMethod,
-        channel: String,
-        discountApplied: Boolean
-    ): Result<Unit> {
-        val uid = requireUserId()
+    suspend fun isTrxIdUsed(trxKey: String): Boolean {
+        if (trxKey.isBlank()) return false
         return try {
-            val nowMs = System.currentTimeMillis()
-            val baseBalance = if (user.coinExpiresAtMs in 1..nowMs) 0L else user.coinBalance
-            val newExpiryMs = maxOf(
-                user.coinExpiresAtMs,
-                nowMs + pkg.validityDays.toLong() * 24L * 3600L * 1000L
-            )
-            val txRef = db.collection("transactions").document()
-            val batch = db.batch()
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "coinBalance" to (baseBalance + pkg.coins.toLong()),
-                    "coinExpiresAtMs" to newExpiryMs,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                txRef,
-                mapOf(
-                    "userId" to uid,
-                    "userName" to user.displayName,
-                    "kind" to "COIN",
-                    "packageName" to "${pkg.coins} Coins (${pkg.validityDays}d)",
-                    "amountTaka" to finalPriceTaka.toLong(),
-                    "coinsAdded" to pkg.coins.toLong(),
-                    "validityDays" to pkg.validityDays.toLong(),
-                    "paymentMethod" to method.code,
-                    "paymentChannel" to channel,
-                    "trxId" to "",
-                    "senderNumber" to "",
-                    "discountApplied" to discountApplied,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
+            db.collection("usedTrxIds").document(trxKey).get().await().exists()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "transactions")
-            Result.failure(e)
+        } catch (_: Exception) {
+            false
         }
     }
 
-    suspend fun purchaseSubscribePackageInstant(
-        user: UserPrivate,
-        pkg: SubscribePackage,
-        finalPriceTaka: Int,
-        method: PaymentMethod,
-        channel: String,
-        discountApplied: Boolean
-    ): Result<Unit> {
+    suspend fun recordFakeOrDuplicateTrxAttempt(): Result<Int> {
         val uid = requireUserId()
         return try {
-            val nowMs = System.currentTimeMillis()
-            val baseEndMs = if (user.isSubscriptionValidNow(nowMs)) user.subscriptionEndDateMs else nowMs
-            val newEndMs = baseEndMs + pkg.days.toLong() * 24L * 3600L * 1000L
-            val txRef = db.collection("transactions").document()
-            val batch = db.batch()
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "subscriptionActive" to true,
-                    "subscriptionPlanDays" to pkg.days.toLong(),
-                    "subscriptionEndDateMs" to newEndMs,
-                    "subscriptionCancelled" to false,
+            val nextAttempts = db.runTransaction { tx ->
+                val userRef = db.collection("users").document(uid)
+                val snap = tx.get(userRef)
+                val current = (snap.getLong("fakeTrxAttempts") ?: 0L).toInt()
+                val next = (current + 1).coerceAtMost(3)
+                val updates = mutableMapOf<String, Any>(
+                    "fakeTrxAttempts" to next.toLong(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            )
-            batch.set(
-                txRef,
-                mapOf(
-                    "userId" to uid,
-                    "userName" to user.displayName,
-                    "kind" to "SUBSCRIBE",
-                    "packageName" to "${pkg.days} Days VIP",
-                    "amountTaka" to finalPriceTaka.toLong(),
-                    "coinsAdded" to 0L,
-                    "validityDays" to pkg.days.toLong(),
-                    "paymentMethod" to method.code,
-                    "paymentChannel" to channel,
-                    "trxId" to "",
-                    "senderNumber" to "",
-                    "discountApplied" to discountApplied,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
+                if (next >= 3) {
+                    updates["banLevel"] = maxOf(snap.getLong("banLevel") ?: 0L, 1L)
+                    updates["bannedUntilMs"] = System.currentTimeMillis() + 24L * 3600L * 1000L
+                    updates["warningMessage"] = "Vua TrxID dewar karone apni 1 diner jonno block"
+                }
+                tx.update(userRef, updates)
+                next
+            }.await()
+            Result.success(nextAttempts)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "transactions")
+            handleFirestoreError(e, OperationType.UPDATE, "users/$uid")
             Result.failure(e)
         }
     }
@@ -765,40 +731,80 @@ class KothaRepository(private val db: FirebaseFirestore) {
         coinsAdded: Int,
         validityDays: Int,
         method: PaymentMethod,
-        paymentChannel: String = if (method.isCardTransfer) "CARD" else "PERSONAL",
+        paymentChannel: String = method.channelCode(),
         trxId: String,
+        trxKey: String,
         senderNumber: String,
+        screenshotBitmap: Bitmap,
         discountApplied: Boolean
     ): Result<Unit> {
         val uid = requireUserId()
+        val reqRef = db.collection("payment_requests").document()
         return try {
-            db.collection("payment_requests").document().set(
-                mapOf(
-                    "userId" to uid,
-                    "userName" to user.displayName.take(60),
-                    "kind" to kind,
-                    "packageId" to packageId,
-                    "packageName" to packageName.take(80),
-                    "amountTaka" to amountTaka.toLong(),
-                    "coinsAdded" to coinsAdded.toLong(),
-                    "validityDays" to validityDays.toLong(),
-                    "paymentMethod" to method.code,
-                    "paymentChannel" to paymentChannel,
-                    "trxId" to trxId.trim().take(80),
-                    "senderNumber" to senderNumber.trim().take(40),
-                    "discountApplied" to discountApplied,
-                    "status" to "PENDING",
-                    "rejectReason" to "",
-                    "reviewedBy" to "",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val screenshotUrl = tryUploadBitmapJpeg(
+                path = "payment_screenshots/$uid/${reqRef.id}.jpg",
+                bitmap = screenshotBitmap,
+                maxDim = 1080,
+                quality = 82
+            )
+            val screenshotBase64 = if (screenshotUrl.isBlank()) {
+                withContext(Dispatchers.Default) {
+                    encodeBitmapToDataUrl(screenshotBitmap, initialMaxDim = 800, maxChars = 320_000)
+                }
+            } else ""
+            require(screenshotUrl.isNotBlank() || screenshotBase64.isNotBlank()) {
+                "Payment screenshot could not be processed. Please re-select the image."
+            }
+            val trxRef = db.collection("usedTrxIds").document(trxKey)
+            db.runTransaction { tx ->
+                val existingTrx = tx.get(trxRef)
+                if (existingTrx.exists()) {
+                    throw DuplicateTrxIdException()
+                }
+                tx.set(
+                    trxRef,
+                    mapOf(
+                        "trxId" to trxId.trim().take(80),
+                        "userId" to uid,
+                        "paymentMethod" to method.code,
+                        "paymentRequestId" to reqRef.id,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                tx.set(
+                    reqRef,
+                    mapOf(
+                        "userId" to uid,
+                        "userName" to user.displayName.take(60),
+                        "kind" to kind,
+                        "packageId" to packageId,
+                        "packageName" to packageName.take(80),
+                        "amountTaka" to amountTaka.toLong(),
+                        "coinsAdded" to coinsAdded.toLong(),
+                        "validityDays" to validityDays.toLong(),
+                        "paymentMethod" to method.code,
+                        "paymentChannel" to paymentChannel,
+                        "trxId" to trxId.trim().take(80),
+                        "senderNumber" to senderNumber.trim().take(40),
+                        "screenshotPhotoURL" to screenshotUrl,
+                        "screenshotPhotoBase64" to screenshotBase64,
+                        "discountApplied" to discountApplied,
+                        "status" to "PENDING",
+                        "rejectReason" to "",
+                        "reviewedBy" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, "payment_requests")
+            if (e !is DuplicateTrxIdException) {
+                handleFirestoreError(e, OperationType.CREATE, "payment_requests/${reqRef.id}")
+            }
             Result.failure(e)
         }
     }
@@ -884,8 +890,8 @@ class KothaRepository(private val db: FirebaseFirestore) {
                         "userBName" to if (isCurrentA) peer.displayName else currentUser.displayName,
                         "userAAvatar" to if (isCurrentA) currentUser.avatarUrl else peer.avatarUrl,
                         "userBAvatar" to if (isCurrentA) peer.avatarUrl else currentUser.avatarUrl,
-                        "userAVerified" to if (isCurrentA) currentUser.verified else peer.verified,
-                        "userBVerified" to if (isCurrentA) peer.verified else currentUser.verified,
+                        "userAVerified" to if (isCurrentA) currentUser.effectiveVerified() else peer.effectiveVerified(),
+                        "userBVerified" to if (isCurrentA) peer.effectiveVerified() else currentUser.effectiveVerified(),
                         "userAFreeMsgCount" to 0L,
                         "userBFreeMsgCount" to 0L,
                         "status" to "ACCEPTED",
@@ -1097,40 +1103,76 @@ class KothaRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
-            val docBase64 = bitmapToDataUrl(docBitmap, maxDim = 720, quality = 60)
-            val selfieBase64 = bitmapToDataUrl(selfieBitmap, maxDim = 640, quality = 60)
-            val batch = db.batch()
-            batch.set(
-                db.collection("verifications").document(),
-                mapOf(
-                    "userId" to uid,
-                    "userName" to user.displayName.take(60),
-                    "profileAvatar" to user.avatarUrl.take(500),
-                    "age" to user.age,
-                    "docType" to docType,
-                    "docFullName" to docFullName.trim().take(80),
-                    "nidLast4" to nidLast4.trim().take(4),
-                    "docSummary" to "$docType • ${docFullName.trim()} • ****${nidLast4.trim()}".take(500),
-                    "docPhotoBase64" to docBase64,
-                    "selfiePhotoBase64" to selfieBase64,
-                    "selfieCaptured" to true,
-                    "aiAssessment" to aiAssessment.take(1000),
-                    "status" to "PENDING",
-                    "rejectReason" to "",
-                    "reviewedBy" to "",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val documentPhotoUrl = tryUploadBitmapJpeg(
+                path = "verification/$uid/document.jpg",
+                bitmap = docBitmap,
+                maxDim = 1200,
+                quality = 82
             )
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf(
-                    "verificationStatus" to "PENDING",
-                    "verificationRejectReason" to "",
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val selfiePhotoUrl = if (documentPhotoUrl.isNotBlank()) {
+                tryUploadBitmapJpeg(
+                    path = "verification/$uid/selfie.jpg",
+                    bitmap = selfieBitmap,
+                    maxDim = 960,
+                    quality = 82
                 )
-            )
-            batch.commit().await()
+            } else ""
+            val docPhotoBase64 = if (documentPhotoUrl.isBlank()) {
+                withContext(Dispatchers.Default) {
+                    encodeBitmapToDataUrl(docBitmap, initialMaxDim = 760, maxChars = 250_000)
+                }
+            } else ""
+            val selfiePhotoBase64 = if (selfiePhotoUrl.isBlank()) {
+                withContext(Dispatchers.Default) {
+                    encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 720, maxChars = 250_000)
+                }
+            } else ""
+            require(documentPhotoUrl.isNotBlank() || docPhotoBase64.isNotBlank()) {
+                "Document photo could not be processed. Please re-select the photo."
+            }
+            require(selfiePhotoUrl.isNotBlank() || selfiePhotoBase64.isNotBlank()) {
+                "Live selfie photo could not be processed. Please retake the selfie."
+            }
+            val verRef = db.collection("verifications").document()
+            val userRef = db.collection("users").document(uid)
+            db.runTransaction { tx ->
+                tx.get(userRef)
+                tx.set(
+                    verRef,
+                    mapOf(
+                        "userId" to uid,
+                        "userName" to user.displayName.take(60),
+                        "profileAvatar" to user.avatarUrl.take(500),
+                        "age" to user.age,
+                        "dob" to user.dateOfBirth.take(40),
+                        "phone" to user.phoneNumber.take(30),
+                        "docType" to docType,
+                        "docFullName" to docFullName.trim().take(80),
+                        "nidLast4" to nidLast4.trim().take(4),
+                        "docSummary" to "$docType • ${docFullName.trim()} • ****${nidLast4.trim()}".take(500),
+                        "documentPhotoURL" to documentPhotoUrl,
+                        "selfiePhotoURL" to selfiePhotoUrl,
+                        "docPhotoBase64" to docPhotoBase64,
+                        "selfiePhotoBase64" to selfiePhotoBase64,
+                        "selfieCaptured" to true,
+                        "aiAssessment" to aiAssessment.take(1000),
+                        "status" to "PENDING",
+                        "rejectReason" to "",
+                        "reviewedBy" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "verificationStatus" to "PENDING",
+                        "verificationRejectReason" to "",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1151,7 +1193,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
-            require(user.verified) { "Account verification required" }
+            require(user.effectiveVerified()) { "Account verification required" }
             require(amountTaka >= 1000L) { "Minimum withdraw is 1000 Taka" }
             require(user.withdrawBalanceTaka >= amountTaka) { "Insufficient withdraw balance" }
             val batch = db.batch()
@@ -1189,24 +1231,87 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    private fun bitmapToDataUrl(bmp: Bitmap, maxDim: Int, quality: Int): String {
-        val w = bmp.width
-        val h = bmp.height
-        val scaled = if (w > maxDim || h > maxDim) {
-            val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
-            Bitmap.createScaledBitmap(
-                bmp,
-                (w * ratio).toInt().coerceAtLeast(1),
-                (h * ratio).toInt().coerceAtLeast(1),
-                true
-            )
-        } else {
-            bmp
+    private suspend fun tryUploadBitmapJpeg(
+        path: String,
+        bitmap: Bitmap,
+        maxDim: Int,
+        quality: Int
+    ): String {
+        return try {
+            withTimeoutOrNull(3_500L) {
+                val storageInstance = FirebaseStorage.getInstance().apply {
+                    maxUploadRetryTimeMillis = 2_500L
+                    maxOperationRetryTimeMillis = 2_500L
+                }
+                val bytes = withContext(Dispatchers.Default) {
+                    val scaled = scaleBitmapDown(bitmap, maxDim)
+                    try {
+                        val baos = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                        baos.toByteArray()
+                    } finally {
+                        if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
+                    }
+                }
+                if (bytes.isEmpty()) return@withTimeoutOrNull ""
+                val ref = storageInstance.reference.child(path)
+                val metadata = StorageMetadata.Builder()
+                    .setContentType("image/jpeg")
+                    .build()
+                ref.putBytes(bytes, metadata).await()
+                ref.downloadUrl.await().toString()
+            }.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ""
         }
-        val baos = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-        val bytes = baos.toByteArray()
-        return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
+
+    private fun scaleBitmapDown(bitmap: Bitmap, maxDim: Int): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= maxDim && h <= maxDim) return bitmap
+        val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (w * ratio).toInt().coerceAtLeast(1),
+            (h * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    }
+
+    private fun encodeBitmapToDataUrl(
+        bitmap: Bitmap,
+        initialMaxDim: Int = 720,
+        maxChars: Int = 250_000
+    ): String {
+        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(360), 360)
+        val qualityCandidates = listOf(74, 58, 44, 32, 24)
+        var lastEncoded = ""
+        for (dim in dimCandidates) {
+            val scaled = scaleBitmapDown(bitmap, dim)
+            try {
+                for (q in qualityCandidates) {
+                    val baos = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, q, baos)
+                    val bytes = baos.toByteArray()
+                    if (bytes.isNotEmpty()) {
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        val dataUrl = "data:image/jpeg;base64,$b64"
+                        lastEncoded = dataUrl
+                        if (dataUrl.length <= maxChars) {
+                            return dataUrl
+                        }
+                    }
+                }
+            } finally {
+                if (scaled !== bitmap && !scaled.isRecycled) {
+                    scaled.recycle()
+                }
+            }
+        }
+        return lastEncoded.takeIf { it.length <= maxChars } ?: ""
     }
 
     private fun currentDateString(): String {

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,8 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -88,8 +94,6 @@ fun SubscribeScreen(
     myPaymentRequests: List<PaymentRequest>,
     strings: UiStrings,
     busy: Boolean,
-    onBuyCoinsInstant: (CoinPackage, Int, PaymentMethod, String) -> Unit,
-    onBuySubscribeInstant: (SubscribePackage, Int, PaymentMethod, String) -> Unit,
     onSubmitPersonalPayment: (
         kind: String,
         packageId: String,
@@ -100,6 +104,7 @@ fun SubscribeScreen(
         method: PaymentMethod,
         trxId: String,
         senderNumber: String,
+        screenshotBitmap: Bitmap?,
         onSubmitted: () -> Unit
     ) -> Unit,
     onCancelSubscription: () -> Unit,
@@ -387,27 +392,27 @@ fun SubscribeScreen(
         }
     }
 
-    // Checkout Bottom Sheet (9 Methods: Mobile/Bank + Visa & Mastercard Card Transfer)
+    // Checkout Bottom Sheet (9 Methods ONLY — All require TrxID + Payment Screenshot + Admin Approval)
     val checkout = activeCheckout
     if (checkout != null) {
+        val context = LocalContext.current
         val clipboardManager = LocalClipboardManager.current
         var selectedMethod by remember(checkout) { mutableStateOf(PaymentMethod.BKASH) }
-        var selectedChannel by remember(checkout) { mutableStateOf("MERCHANT") }
         var trxId by remember(checkout) { mutableStateOf("") }
         var senderNumber by remember(checkout) { mutableStateOf(user.phoneNumber) }
+        var screenshotBitmap by remember(checkout) { mutableStateOf<Bitmap?>(null) }
 
-        val effectiveChannel = when {
-            selectedMethod.isCardTransfer -> "CARD"
-            !selectedMethod.supportsMerchant -> "PERSONAL"
-            else -> selectedChannel
+        val screenshotPicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri != null) {
+                screenshotBitmap = decodeScaledBitmap(context, uri)
+            }
         }
 
-        val adminNumber = when (effectiveChannel) {
-            "MERCHANT" -> appConfig.merchantNumberFor(selectedMethod)
-            "PERSONAL" -> appConfig.personalNumberFor(selectedMethod)
-            else -> ""
-        }
+        val adminNumber = appConfig.personalNumberFor(selectedMethod)
         val adminCardNumber = if (selectedMethod.isCardTransfer) appConfig.cardNumberFor(selectedMethod) else ""
+        val hasReceivingTarget = if (selectedMethod.isCardTransfer) adminCardNumber.isNotBlank() else adminNumber.isNotBlank()
 
         val packageTitle = when (checkout) {
             is CheckoutSelection.Coins -> "${checkout.pkg.coins} ${strings.coinsLabel}"
@@ -418,7 +423,7 @@ fun SubscribeScreen(
             is CheckoutSelection.Vip -> checkout.finalPrice
         }
 
-        ModalBottomSheet(onDismissRequest = { activeCheckout = null }) {
+        ModalBottomSheet(onDismissRequest = { if (!busy) activeCheckout = null }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -447,15 +452,7 @@ fun SubscribeScreen(
                     PaymentMethod.entries.forEach { method ->
                         FilterChip(
                             selected = selectedMethod == method,
-                            onClick = {
-                                selectedMethod = method
-                                selectedChannel = when {
-                                    method.isCardTransfer -> "CARD"
-                                    !method.supportsMerchant -> "PERSONAL"
-                                    selectedChannel !in listOf("MERCHANT", "PERSONAL") -> "MERCHANT"
-                                    else -> selectedChannel
-                                }
-                            },
+                            onClick = { selectedMethod = method },
                             label = { Text(strings.paymentMethodDisplay(method)) }
                         )
                     }
@@ -569,96 +566,7 @@ fun SubscribeScreen(
                             )
                         }
                     }
-
-                    OutlinedTextField(
-                        value = trxId,
-                        onValueChange = { trxId = it.take(60) },
-                        label = { Text(strings.cardTrxRefIdLabel) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("checkout_card_trxid_input")
-                    )
-                    OutlinedTextField(
-                        value = senderNumber,
-                        onValueChange = { senderNumber = it.take(40) },
-                        label = { Text(strings.cardSenderOptionalLabel) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("checkout_card_sender_input")
-                    )
-                    BigPinkButton(
-                        text = strings.submitPaymentRequestLabel,
-                        enabled = adminCardNumber.isNotBlank(),
-                        loading = busy,
-                        testTag = "checkout_submit_card",
-                        onClick = {
-                            val (kind, pkgId, pkgName, coins, days) = when (checkout) {
-                                is CheckoutSelection.Coins -> FiveTuple("COIN", checkout.pkg.id, "${checkout.pkg.coins} Coins", checkout.pkg.coins, checkout.pkg.validityDays)
-                                is CheckoutSelection.Vip -> FiveTuple("SUBSCRIBE", checkout.pkg.id, "${checkout.pkg.days} Days VIP", 0, checkout.pkg.days)
-                            }
-                            onSubmitPersonalPayment(
-                                kind,
-                                pkgId,
-                                pkgName,
-                                finalPrice,
-                                coins,
-                                days,
-                                selectedMethod,
-                                trxId,
-                                senderNumber
-                            ) {
-                                activeCheckout = null
-                            }
-                        }
-                    )
                 } else {
-                    if (selectedMethod.supportsMerchant) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, if (effectiveChannel == "MERCHANT") KothaPink else MaterialTheme.colorScheme.outline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedChannel = "MERCHANT" }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = effectiveChannel == "MERCHANT", onClick = { selectedChannel = "MERCHANT" })
-                                    Column {
-                                        Text(strings.merchantChannelTitle, fontWeight = FontWeight.Bold)
-                                        Text(strings.merchantChannelDesc, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, if (effectiveChannel == "PERSONAL") KothaPurple else MaterialTheme.colorScheme.outline),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedChannel = "PERSONAL" }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = effectiveChannel == "PERSONAL", onClick = { selectedChannel = "PERSONAL" })
-                                    Column {
-                                        Text(strings.personalChannelTitle, fontWeight = FontWeight.Bold)
-                                        Text(strings.personalChannelDesc, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Text(strings.personalChannelDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-
                     if (adminNumber.isBlank()) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -679,80 +587,156 @@ fun SubscribeScreen(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "${strings.adminAccountNumberLabel} (${strings.paymentMethodDisplay(selectedMethod)})",
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                                Text(
-                                    text = adminNumber,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "${strings.adminAccountNumberLabel} (${strings.paymentMethodDisplay(selectedMethod)})",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                    Text(
+                                        text = adminNumber,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(adminNumber))
+                                        onShowMessage(strings.copiedMsg)
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Filled.ContentCopy, contentDescription = strings.copyLabel, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(strings.copyLabel)
+                                }
                             }
                         }
                     }
 
-                    if (effectiveChannel == "MERCHANT") {
-                        BigPinkButton(
-                            text = strings.confirmAndPayLabel,
-                            enabled = adminNumber.isNotBlank(),
-                            loading = busy,
-                            testTag = "checkout_confirm_merchant",
-                            onClick = {
-                                when (checkout) {
-                                    is CheckoutSelection.Coins -> onBuyCoinsInstant(checkout.pkg, checkout.finalPrice, selectedMethod, "MERCHANT")
-                                    is CheckoutSelection.Vip -> onBuySubscribeInstant(checkout.pkg, checkout.finalPrice, selectedMethod, "MERCHANT")
-                                }
-                                activeCheckout = null
-                            }
-                        )
-                    } else {
-                        OutlinedTextField(
-                            value = trxId,
-                            onValueChange = { trxId = it.take(40) },
-                            label = { Text(strings.trxIdLabel) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("checkout_trxid_input")
-                        )
-                        OutlinedTextField(
-                            value = senderNumber,
-                            onValueChange = { senderNumber = it.take(30) },
-                            label = { Text(strings.senderNumberLabel) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("checkout_sender_input")
-                        )
-                        BigPinkButton(
-                            text = strings.submitPaymentRequestLabel,
-                            enabled = adminNumber.isNotBlank(),
-                            loading = busy,
-                            testTag = "checkout_submit_personal",
-                            onClick = {
-                                val (kind, pkgId, pkgName, coins, days) = when (checkout) {
-                                    is CheckoutSelection.Coins -> FiveTuple("COIN", checkout.pkg.id, "${checkout.pkg.coins} Coins", checkout.pkg.coins, checkout.pkg.validityDays)
-                                    is CheckoutSelection.Vip -> FiveTuple("SUBSCRIBE", checkout.pkg.id, "${checkout.pkg.days} Days VIP", 0, checkout.pkg.days)
-                                }
-                                onSubmitPersonalPayment(
-                                    kind,
-                                    pkgId,
-                                    pkgName,
-                                    finalPrice,
-                                    coins,
-                                    days,
-                                    selectedMethod,
-                                    trxId,
-                                    senderNumber
-                                ) {
-                                    activeCheckout = null
-                                }
-                            }
-                        )
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = if (selectedMethod.isBankTransfer) strings.bankInstructionTitle else strings.personalChannelTitle,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = if (selectedMethod.isBankTransfer) strings.bankInstructionBody else strings.personalChannelDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                 }
+
+                OutlinedTextField(
+                    value = trxId,
+                    onValueChange = { trxId = it.take(60) },
+                    label = {
+                        Text(
+                            if (selectedMethod.isCardTransfer || selectedMethod.isBankTransfer) strings.cardTrxRefIdLabel
+                            else strings.trxIdLabel
+                        )
+                    },
+                    supportingText = { Text(strings.trxFormatHint(selectedMethod)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(if (selectedMethod.isCardTransfer) "checkout_card_trxid_input" else "checkout_trxid_input")
+                )
+
+                OutlinedTextField(
+                    value = senderNumber,
+                    onValueChange = { senderNumber = it.take(40) },
+                    label = {
+                        Text(
+                            if (selectedMethod.isCardTransfer || selectedMethod.isBankTransfer) strings.cardSenderOptionalLabel
+                            else strings.senderNumberLabel
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (selectedMethod.isCardTransfer || selectedMethod.isBankTransfer) KeyboardType.Text else KeyboardType.Phone
+                    ),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(if (selectedMethod.isCardTransfer) "checkout_card_sender_input" else "checkout_sender_input")
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        screenshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("checkout_pick_screenshot_btn")
+                ) {
+                    Icon(Icons.Filled.Photo, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = when {
+                            screenshotBitmap != null -> strings.paymentScreenshotSelectedLabel
+                            selectedMethod.isBankTransfer -> strings.selectBankReceiptLabel
+                            else -> strings.selectPaymentScreenshotLabel
+                        },
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (screenshotBitmap != null) {
+                    Image(
+                        bitmap = screenshotBitmap!!.asImageBitmap(),
+                        contentDescription = strings.paymentScreenshotSelectedLabel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                }
+
+                BigPinkButton(
+                    text = strings.submitPaymentRequestLabel,
+                    enabled = hasReceivingTarget,
+                    loading = busy,
+                    testTag = if (selectedMethod.isCardTransfer) "checkout_submit_card" else "checkout_submit_personal",
+                    onClick = {
+                        val (kind, pkgId, pkgName, coins, days) = when (checkout) {
+                            is CheckoutSelection.Coins -> FiveTuple("COIN", checkout.pkg.id, "${checkout.pkg.coins} Coins", checkout.pkg.coins, checkout.pkg.validityDays)
+                            is CheckoutSelection.Vip -> FiveTuple("SUBSCRIBE", checkout.pkg.id, "${checkout.pkg.days} Days VIP", 0, checkout.pkg.days)
+                        }
+                        onSubmitPersonalPayment(
+                            kind,
+                            pkgId,
+                            pkgName,
+                            finalPrice,
+                            coins,
+                            days,
+                            selectedMethod,
+                            trxId,
+                            senderNumber,
+                            screenshotBitmap
+                        ) {
+                            activeCheckout = null
+                        }
+                    }
+                )
                 Spacer(Modifier.height(16.dp))
             }
         }

@@ -10,60 +10,93 @@ import {
   fmtDate,
   toast
 } from "../firebase-init.js";
+import { t } from "../i18n.js";
 
-export function renderPayments(container, ctx) {
+export function renderPayments(container, ctx, filterKind = "COIN") {
   if (!ctx.isMainAdmin) {
-    container.innerHTML = `<div class="alert alert-error">Main Admin only.</div>`;
+    container.innerHTML = `<div class="alert alert-error">${escapeHtml(t("mainAdminOnly"))}</div>`;
     return;
   }
 
-  const reqs = ctx.data.paymentRequests || [];
-  const pending = reqs.filter((r) => r.status === "PENDING");
-  const recent = reqs.filter((r) => r.status !== "PENDING").slice(0, 20);
+  const allReqs = [...(ctx.data.paymentRequests || [])]
+    .filter((r) => (r.kind || "COIN") === filterKind)
+    .sort((a, b) => {
+      const tA = a.createdAt?.toMillis?.() || 0;
+      const tB = b.createdAt?.toMillis?.() || 0;
+      return tB - tA;
+    });
+
+  const pending = allReqs.filter((r) => r.status === "PENDING");
+  const recent = allReqs.filter((r) => r.status !== "PENDING").slice(0, 25);
+
+  const pendingTitle =
+    filterKind === "SUBSCRIBE"
+      ? t("paySubHeading", { count: pending.length })
+      : t("payCoinHeading", { count: pending.length });
+  const recentTitle =
+    filterKind === "SUBSCRIBE"
+      ? t("paySubRecentHeading")
+      : t("payCoinRecentHeading");
 
   container.innerHTML = `
     <div class="panel">
-      <h3>Pending Coin / Subscribe Requests (${pending.length})</h3>
-      <p class="muted small">Personal &amp; Visa/Mastercard card transfer requests submit TrxID / Reference ID for Admin approval. Merchant purchases auto-add immediately.</p>
+      <h3>${escapeHtml(pendingTitle)}</h3>
+      <p class="muted small">${escapeHtml(t("payInstructionsNote"))}</p>
       ${
         pending.length === 0
-          ? `<p class="muted">No pending manual payment checks.</p>`
+          ? `<p class="muted">${escapeHtml(t("payNoPending"))}</p>`
           : pending
-              .map(
-                (r) => `
-              <div class="panel" style="margin-top:10px" data-pay-id="${escapeHtml(r.id)}">
-                <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
-                  <div>
-                    <strong>${escapeHtml(r.userName)}</strong> •
-                    <span class="pill pill-purple">${escapeHtml(r.kind)}: ${escapeHtml(r.packageName)}</span> •
-                    <strong>${fmtTaka(r.amountTaka)}</strong>
+              .map((r) => {
+                const shotSrc = r.screenshotPhotoURL || r.screenshotPhotoBase64 || "";
+                return `
+                  <div class="panel" style="margin-top:12px" data-pay-id="${escapeHtml(r.id)}">
+                    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
+                      <div>
+                        <strong>${escapeHtml(r.userName)}</strong> •
+                        <span class="pill pill-purple">${escapeHtml(r.kind)}: ${escapeHtml(r.packageName)}</span> •
+                        <strong>${fmtTaka(r.amountTaka)}</strong>
+                      </div>
+                      <span class="muted small">${fmtDate(r.createdAt)}</span>
+                    </div>
+                    <div class="small" style="margin:8px 0">
+                      ${escapeHtml(t("commonMethod"))}: <strong>${escapeHtml(r.paymentMethod)} (${escapeHtml(r.paymentChannel)})</strong> •
+                      ${escapeHtml(t("payTrxId"))}: <strong>${escapeHtml(r.trxId)}</strong> •
+                      ${escapeHtml(t("paySender"))}: <strong>${escapeHtml(r.senderNumber || "-")}</strong>
+                      ${
+                        filterKind === "COIN"
+                          ? ` • ${escapeHtml(t("payCoinsCredit"))}: <strong>${escapeHtml(r.coinsAdded || 0)}</strong>`
+                          : ` • ${escapeHtml(t("payDays"))}: <strong>${escapeHtml(r.validityDays || 0)}</strong>`
+                      }
+                    </div>
+
+                    <div style="margin:10px 0">
+                      <div class="muted small" style="margin-bottom:6px"><strong>${escapeHtml(t("payScreenshotTitle"))}</strong></div>
+                      ${
+                        shotSrc
+                          ? `<img class="payment-screenshot-img" src="${escapeHtml(shotSrc)}" alt="Payment Screenshot" />`
+                          : `<div class="muted small" style="padding:14px;border:1px dashed var(--border);border-radius:10px">${escapeHtml(t("payNoScreenshot"))}</div>`
+                      }
+                    </div>
+
+                    <div class="grid-2" style="margin-top:12px">
+                      <input type="text" class="pay-reject-reason" placeholder="${escapeHtml(t("payRejectPlaceholder"))}" />
+                      <div class="btn-row">
+                        <button class="btn btn-success pay-approve-btn">${escapeHtml(t("payApproveBtn"))}</button>
+                        <button class="btn btn-danger pay-reject-btn">${escapeHtml(t("payRejectBtn"))}</button>
+                      </div>
+                    </div>
                   </div>
-                  <span class="muted small">${fmtDate(r.createdAt)}</span>
-                </div>
-                <div class="small" style="margin:8px 0">
-                  Method: <strong>${escapeHtml(r.paymentMethod)} (${escapeHtml(r.paymentChannel)})</strong> •
-                  TrxID / Ref: <strong>${escapeHtml(r.trxId)}</strong> •
-                  Sender / Note: <strong>${escapeHtml(r.senderNumber || "Card Transfer")}</strong>
-                </div>
-                <div class="grid-2">
-                  <input type="text" class="pay-reject-reason" placeholder="Reason if rejecting (required on reject)" />
-                  <div class="btn-row">
-                    <button class="btn btn-success pay-approve-btn">Approve & Activate</button>
-                    <button class="btn btn-danger pay-reject-btn">Reject</button>
-                  </div>
-                </div>
-              </div>
-            `
-              )
+                `;
+              })
               .join("")
       }
     </div>
 
     <div class="panel">
-      <h3>Recent Manual Payment Checks</h3>
+      <h3>${escapeHtml(recentTitle)}</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>User</th><th>Package</th><th>Amount</th><th>Method</th><th>TrxID</th><th>Sender</th><th>Status</th></tr></thead>
+          <thead><tr><th>${escapeHtml(t("commonUser"))}</th><th>${escapeHtml(t("commonPackage"))}</th><th>${escapeHtml(t("commonAmount"))}</th><th>${escapeHtml(t("commonMethod"))}</th><th>${escapeHtml(t("payTrxId"))}</th><th>${escapeHtml(t("paySender"))}</th><th>${escapeHtml(t("commonStatus"))}</th></tr></thead>
           <tbody>
             ${recent
               .map(
@@ -74,7 +107,7 @@ export function renderPayments(container, ctx) {
                 <td>${fmtTaka(r.amountTaka)}</td>
                 <td>${escapeHtml(r.paymentMethod)}</td>
                 <td>${escapeHtml(r.trxId)}</td>
-                <td>${escapeHtml(r.senderNumber || "Card Transfer")}</td>
+                <td>${escapeHtml(r.senderNumber || "-")}</td>
                 <td><span class="pill ${r.status === "APPROVED" ? "pill-ok" : "pill-danger"}">${escapeHtml(r.status)}</span></td>
               </tr>
             `
@@ -91,6 +124,9 @@ export function renderPayments(container, ctx) {
       const card = btn.closest("[data-pay-id]");
       const req = pending.find((x) => x.id === card.dataset.payId);
       if (!req) return;
+      btn.disabled = true;
+      const rejectBtn = card.querySelector(".pay-reject-btn");
+      if (rejectBtn) rejectBtn.disabled = true;
       try {
         const userRef = doc(db, "users", req.userId);
         const userSnap = await getDoc(userRef);
@@ -98,26 +134,28 @@ export function renderPayments(container, ctx) {
         const nowMs = Date.now();
         const batch = writeBatch(db);
 
-        if (req.kind === "COIN") {
-          const prevExp = Number(userData.coinExpiresAtMs || 0);
-          const baseCoins = prevExp > 0 && prevExp <= nowMs ? 0 : Number(userData.coinBalance || 0);
-          const nextExp = Math.max(prevExp, nowMs + Number(req.validityDays || 7) * 24 * 3600 * 1000);
-          batch.update(userRef, {
-            coinBalance: baseCoins + Number(req.coinsAdded || 0),
-            coinExpiresAtMs: nextExp,
-            updatedAt: serverTimestamp()
-          });
-        } else {
-          const prevSubEnd = Number(userData.subscriptionEndDateMs || 0);
-          const baseSub = userData.subscriptionActive && prevSubEnd > nowMs ? prevSubEnd : nowMs;
-          const nextSubEnd = baseSub + Number(req.validityDays || 3) * 24 * 3600 * 1000;
-          batch.update(userRef, {
-            subscriptionActive: true,
-            subscriptionPlanDays: Number(req.validityDays || 3),
-            subscriptionEndDateMs: nextSubEnd,
-            subscriptionCancelled: false,
-            updatedAt: serverTimestamp()
-          });
+        if (userSnap.exists()) {
+          if (req.kind === "COIN") {
+            const prevExp = Number(userData.coinExpiresAtMs || 0);
+            const baseCoins = prevExp > 0 && prevExp <= nowMs ? 0 : Number(userData.coinBalance || 0);
+            const nextExp = Math.max(prevExp, nowMs + Number(req.validityDays || 7) * 24 * 3600 * 1000);
+            batch.update(userRef, {
+              coinBalance: baseCoins + Number(req.coinsAdded || 0),
+              coinExpiresAtMs: nextExp,
+              updatedAt: serverTimestamp()
+            });
+          } else {
+            const prevSubEnd = Number(userData.subscriptionEndDateMs || 0);
+            const baseSub = userData.subscriptionActive && prevSubEnd > nowMs ? prevSubEnd : nowMs;
+            const nextSubEnd = baseSub + Number(req.validityDays || 3) * 24 * 3600 * 1000;
+            batch.update(userRef, {
+              subscriptionActive: true,
+              subscriptionPlanDays: Number(req.validityDays || 3),
+              subscriptionEndDateMs: nextSubEnd,
+              subscriptionCancelled: false,
+              updatedAt: serverTimestamp()
+            });
+          }
         }
 
         batch.update(doc(db, "payment_requests", req.id), {
@@ -154,9 +192,11 @@ export function renderPayments(container, ctx) {
         });
 
         await batch.commit();
-        toast(`Approved & activated ${req.packageName} for ${req.userName}.`);
+        toast(t("payApprovedToast", { pkg: req.packageName, name: req.userName }));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        if (rejectBtn) rejectBtn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });
@@ -165,12 +205,17 @@ export function renderPayments(container, ctx) {
     btn.onclick = async () => {
       const card = btn.closest("[data-pay-id]");
       const req = pending.find((x) => x.id === card.dataset.payId);
-      const reason = card.querySelector(".pay-reject-reason").value.trim();
       if (!req) return;
+      const reasonInput = card.querySelector(".pay-reject-reason");
+      const reason = reasonInput.value.trim();
       if (!reason) {
-        toast("Please enter a rejection reason.");
+        toast(t("payNeedReason"));
+        reasonInput.focus();
         return;
       }
+      btn.disabled = true;
+      const approveBtn = card.querySelector(".pay-approve-btn");
+      if (approveBtn) approveBtn.disabled = true;
       try {
         const batch = writeBatch(db);
         batch.update(doc(db, "payment_requests", req.id), {
@@ -189,9 +234,12 @@ export function renderPayments(container, ctx) {
           createdAt: serverTimestamp()
         });
         await batch.commit();
-        toast(`Rejected payment request from ${req.userName}.`);
+        reasonInput.value = "";
+        toast(t("payRejectedToast", { name: req.userName }));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        if (approveBtn) approveBtn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });

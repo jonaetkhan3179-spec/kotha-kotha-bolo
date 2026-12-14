@@ -70,11 +70,12 @@ service cloud.firestore {
                'showStatsPublicly', 'coinBalance', 'coinExpiresAtMs', 'freeVideoCallsLeft',
                'freeAudioCallsLeft', 'dailyBonusVideoLeft', 'dailyBonusAudioLeft',
                'lastBonusDate', 'streakDays', 'subscriptionActive', 'subscriptionPlanDays',
-               'subscriptionEndDateMs', 'subscriptionCancelled', 'verified', 'verificationStatus',
-               'verificationRejectReason', 'topTalker', 'withdrawBalanceTaka',
-               'lockedWithdrawBalanceTaka', 'totalTalkMinutes', 'totalGiftsReceived',
-               'reportCount', 'banLevel', 'bannedUntilMs', 'warningMessage', 'blockedUids',
-               'friendedUids', 'createdAt', 'updatedAt'
+               'subscriptionEndDateMs', 'subscriptionCancelled', 'verified', 'isVerified',
+               'verificationStatus', 'verificationRejectReason', 'topTalker',
+               'withdrawBalanceTaka', 'lockedWithdrawBalanceTaka', 'totalTalkMinutes',
+               'totalGiftsReceived', 'reportCount', 'banLevel', 'bannedUntilMs',
+               'warningMessage', 'fakeTrxAttempts', 'blockedUids', 'friendedUids',
+               'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -89,6 +90,7 @@ service cloud.firestore {
              data.preferredLanguage is string && data.preferredLanguage.size() <= 40 &&
              data.ownLanguage is string && data.ownLanguage.size() <= 40 &&
              data.appLanguage in ['EN', 'BN'] &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
              data.verificationStatus in ['NONE', 'PENDING', 'APPROVED', 'REJECTED'] &&
              (!('verificationRejectReason' in data) || (data.verificationRejectReason is string && data.verificationRejectReason.size() <= 300)) &&
              data.coinBalance is int && data.coinBalance >= 0 &&
@@ -96,6 +98,7 @@ service cloud.firestore {
              data.lockedWithdrawBalanceTaka is int && data.lockedWithdrawBalanceTaka >= 0 &&
              data.banLevel is int && data.banLevel >= 0 && data.banLevel <= 3 &&
              data.warningMessage is string && data.warningMessage.size() <= 300 &&
+             (!('fakeTrxAttempts' in data) || (data.fakeTrxAttempts is int && data.fakeTrxAttempts >= 0 && data.fakeTrxAttempts <= 3)) &&
              isValidStringList(data.blockedUids, 200) &&
              isValidStringList(data.friendedUids, 200) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -106,8 +109,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
                'userId', 'displayName', 'age', 'gender', 'country', 'avatarUrl', 'aboutMe',
                'ownLanguage', 'preferredGender', 'audioEnabled', 'videoEnabled', 'online',
-               'freeNow', 'verified', 'topTalker', 'showStatsPublicly', 'totalTalkMinutes',
-               'totalGiftsReceived', 'lastOnlineAt', 'createdAt', 'updatedAt'
+               'freeNow', 'verified', 'isVerified', 'topTalker', 'showStatsPublicly',
+               'totalTalkMinutes', 'totalGiftsReceived', 'lastOnlineAt', 'createdAt', 'updatedAt'
              ]) &&
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -119,7 +122,9 @@ service cloud.firestore {
              data.ownLanguage is string && data.ownLanguage.size() <= 40 &&
              data.preferredGender in ['MALE', 'FEMALE', 'ALL'] &&
              data.online is bool && data.freeNow is bool &&
-             data.verified is bool && data.topTalker is bool &&
+             data.verified is bool &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
+             data.topTalker is bool &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -195,10 +200,14 @@ service cloud.firestore {
              data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 60 &&
              (!('profileAvatar' in data) || (data.profileAvatar is string && data.profileAvatar.size() <= 500)) &&
              data.age is int && data.age >= 18 && data.age <= 110 &&
+             (!('dob' in data) || (data.dob is string && data.dob.size() <= 40)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
              data.docType in ['NID', 'BIRTH_CERT'] &&
              data.docFullName is string && data.docFullName.size() >= 1 && data.docFullName.size() <= 80 &&
              data.nidLast4 is string && data.nidLast4.matches('^[0-9]{4}$') &&
              (!('docSummary' in data) || (data.docSummary is string && data.docSummary.size() <= 500)) &&
+             (!('documentPhotoURL' in data) || (data.documentPhotoURL is string && data.documentPhotoURL.size() <= 1500)) &&
+             (!('selfiePhotoURL' in data) || (data.selfiePhotoURL is string && data.selfiePhotoURL.size() <= 1500)) &&
              (!('docPhotoBase64' in data) || (data.docPhotoBase64 is string && data.docPhotoBase64.size() <= 400000)) &&
              (!('selfiePhotoBase64' in data) || (data.selfiePhotoBase64 is string && data.selfiePhotoBase64.size() <= 400000)) &&
              data.selfieCaptured is bool &&
@@ -234,10 +243,12 @@ service cloud.firestore {
              (!('coinsAdded' in data) || (data.coinsAdded is int && data.coinsAdded >= 0)) &&
              (!('validityDays' in data) || (data.validityDays is int && data.validityDays >= 0)) &&
              data.paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP', 'VISA', 'MASTERCARD'] &&
-             data.paymentChannel in ['PERSONAL', 'CARD'] &&
+             data.paymentChannel in ['PERSONAL', 'CARD', 'BANK'] &&
              data.trxId is string && data.trxId.size() >= 3 && data.trxId.size() <= 80 &&
              data.senderNumber is string && data.senderNumber.size() <= 60 &&
              (data.paymentChannel != 'PERSONAL' || data.senderNumber.size() >= 5) &&
+             (!('screenshotPhotoURL' in data) || (data.screenshotPhotoURL is string && data.screenshotPhotoURL.size() <= 1500)) &&
+             (!('screenshotPhotoBase64' in data) || (data.screenshotPhotoBase64 is string && data.screenshotPhotoBase64.size() <= 400000)) &&
              (!('discountApplied' in data) || data.discountApplied is bool) &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
              (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 300)) &&
@@ -320,36 +331,63 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidAppStatus(data) {
+      return data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'updatedAt']) &&
+             data.maintenanceMode is bool &&
+             (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 200)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdminOrModerator();
       allow list: if isAdminOrModerator();
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().verified == false &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().topTalker == false &&
                        incoming().banLevel == 0 &&
                        incoming().reportCount == 0 &&
                        incoming().withdrawBalanceTaka == 0 &&
                        incoming().lockedWithdrawBalanceTaka == 0 &&
+                       (!('fakeTrxAttempts' in incoming()) || incoming().fakeTrxAttempts == 0) &&
                        isValidUser(incoming());
       allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         (isOwner(userId) &&
-                           incoming().verified == existing().verified &&
-                           incoming().topTalker == existing().topTalker &&
-                           incoming().banLevel == existing().banLevel &&
-                           incoming().bannedUntilMs == existing().bannedUntilMs &&
-                           (!existing().verified || incoming().displayName == existing().displayName) &&
-                           !incoming().diff(existing()).affectedKeys().hasAny([
-                             'userId', 'email', 'gender', 'age', 'dateOfBirth', 'country',
-                             'verified', 'topTalker', 'reportCount', 'banLevel', 'bannedUntilMs', 'createdAt'
-                           ])) ||
+                         (isOwner(userId) && (
+                           (
+                             incoming().verified == existing().verified &&
+                             (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
+                             incoming().topTalker == existing().topTalker &&
+                             incoming().banLevel == existing().banLevel &&
+                             incoming().bannedUntilMs == existing().bannedUntilMs &&
+                             incoming().get('fakeTrxAttempts', 0) == existing().get('fakeTrxAttempts', 0) &&
+                             (!existing().verified || incoming().displayName == existing().displayName) &&
+                             !incoming().diff(existing()).affectedKeys().hasAny([
+                               'userId', 'email', 'gender', 'age', 'dateOfBirth', 'country',
+                               'verified', 'isVerified', 'topTalker', 'reportCount',
+                               'banLevel', 'bannedUntilMs', 'fakeTrxAttempts', 'createdAt'
+                             ])
+                           ) ||
+                           (
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'fakeTrxAttempts', 'banLevel', 'bannedUntilMs', 'warningMessage', 'updatedAt'
+                             ]) &&
+                             incoming().fakeTrxAttempts is int &&
+                             incoming().fakeTrxAttempts == existing().get('fakeTrxAttempts', 0) + 1 &&
+                             incoming().fakeTrxAttempts <= 3 &&
+                             incoming().banLevel >= existing().banLevel &&
+                             incoming().bannedUntilMs >= existing().bannedUntilMs &&
+                             (incoming().fakeTrxAttempts < 3 || (incoming().banLevel == 1 && incoming().bannedUntilMs > 0))
+                           )
+                         )) ||
                          isMainAdmin() ||
                          (isAdminOrModerator() &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'verified', 'verificationStatus', 'verificationRejectReason',
-                             'reportCount', 'banLevel', 'bannedUntilMs', 'warningMessage', 'updatedAt'
+                             'verified', 'isVerified', 'verificationStatus', 'verificationRejectReason',
+                             'reportCount', 'banLevel', 'bannedUntilMs', 'warningMessage',
+                             'fakeTrxAttempts', 'updatedAt'
                            ]))
                        );
     }
@@ -359,6 +397,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().verified == false &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().topTalker == false &&
                        isValidPublicProfile(incoming());
       allow update: if isSignedIn() && isValidId(userId) && isValidPublicProfile(incoming()) &&
@@ -366,6 +405,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          (isOwner(userId) &&
                            incoming().verified == existing().verified &&
+                           (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
                            incoming().topTalker == existing().topTalker &&
                            (!existing().verified || incoming().displayName == existing().displayName) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
@@ -377,7 +417,7 @@ service cloud.firestore {
                          isMainAdmin() ||
                          (isAdminOrModerator() &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'verified', 'topTalker', 'online', 'freeNow', 'updatedAt'
+                             'verified', 'isVerified', 'topTalker', 'online', 'freeNow', 'updatedAt'
                            ]))
                        );
     }
@@ -475,11 +515,14 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'status', 'reviewedBy', 'rejectReason',
+                         'documentPhotoURL', 'selfiePhotoURL',
                          'docPhotoBase64', 'selfiePhotoBase64', 'updatedAt'
                        ]) &&
                        (
                          incoming().status == 'PENDING' ||
                          (
+                           (!('documentPhotoURL' in incoming()) || incoming().documentPhotoURL == '') &&
+                           (!('selfiePhotoURL' in incoming()) || incoming().selfiePhotoURL == '') &&
                            (!('docPhotoBase64' in incoming()) || incoming().docPhotoBase64 == '') &&
                            (!('selfiePhotoBase64' in incoming()) || incoming().selfiePhotoBase64 == '')
                          )
@@ -564,11 +607,27 @@ service cloud.firestore {
                        incoming().read is bool;
     }
 
-    match /app_config/{configId} {
+    match /usedTrxIds/{trxKey} {
       allow get: if isSignedIn();
-      allow create, update: if isSignedIn() && configId == 'global' &&
-                               isMainAdmin() &&
-                               isValidAppConfig(incoming());
+      allow list: if isMainAdmin();
+      allow create: if isSignedIn() && isValidId(trxKey) &&
+                       !exists(/databases/$(database)/documents/usedTrxIds/$(trxKey)) &&
+                       incoming().keys().hasOnly([
+                         'trxId', 'userId', 'paymentMethod', 'paymentRequestId', 'createdAt'
+                       ]) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().trxId is string && incoming().trxId.size() >= 3 && incoming().trxId.size() <= 80 &&
+                       incoming().paymentMethod in ['BKASH', 'NAGAD', 'ROCKET', 'BANK', 'MCASH', 'UPAY', 'TAP', 'VISA', 'MASTERCARD'] &&
+                       incoming().paymentRequestId is string && incoming().paymentRequestId.size() >= 1 && incoming().paymentRequestId.size() <= 128 &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+    }
+
+    match /app_config/{configId} {
+      allow get: if configId == 'status' || isSignedIn();
+      allow create, update: if isSignedIn() && isMainAdmin() && (
+        (configId == 'global' && isValidAppConfig(incoming())) ||
+        (configId == 'status' && isValidAppStatus(incoming()))
+      );
     }
   }
 }

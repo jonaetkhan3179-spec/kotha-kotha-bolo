@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.ContentValidator
 import com.example.core.UiStrings
 import com.example.data.AiRepository
+import com.example.data.DuplicateTrxIdException
 import com.example.data.KothaRepository
 import com.example.model.AppConfig
 import com.example.model.BeautyFilterSettings
@@ -202,6 +203,12 @@ class KothaViewModel(
         }
     }
 
+    fun setOnlinePresence(online: Boolean) {
+        viewModelScope.launch {
+            repo.setOnlinePresence(currentUserId, online)
+        }
+    }
+
     fun showMessage(msg: String) {
         _snackbarEvents.tryEmit(msg)
     }
@@ -306,7 +313,7 @@ class KothaViewModel(
             _snackbarEvents.tryEmit(strings.aboutMeErrorText(err))
             return
         }
-        if (currentUser.verified && displayName.trim() != currentUser.displayName.trim()) {
+        if (currentUser.effectiveVerified() && displayName.trim() != currentUser.displayName.trim()) {
             _snackbarEvents.tryEmit(strings.verifiedNameChangeError)
             return
         }
@@ -318,7 +325,7 @@ class KothaViewModel(
                 avatarUrl = avatarUrl,
                 phoneNumber = phoneNumber,
                 showStatsPublicly = showStatsPublicly,
-                userVerified = currentUser.verified
+                userVerified = currentUser.effectiveVerified()
             )
             _busy.value = false
             res.onSuccess {
@@ -736,50 +743,6 @@ class KothaViewModel(
         }
     }
 
-    fun buyCoinsInstant(
-        user: UserPrivate,
-        pkg: CoinPackage,
-        finalPrice: Int,
-        method: PaymentMethod,
-        channel: String,
-        strings: UiStrings,
-        onDone: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            _busy.value = true
-            val res = repo.purchaseCoinPackageInstant(user, pkg, finalPrice, method, channel, user.isTopTalkerDiscountEligible())
-            _busy.value = false
-            res.onSuccess {
-                _snackbarEvents.tryEmit(strings.coinAddedSuccessFormat(pkg.coins, pkg.validityDays))
-                onDone()
-            }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
-            }
-        }
-    }
-
-    fun buySubscriptionInstant(
-        user: UserPrivate,
-        pkg: SubscribePackage,
-        finalPrice: Int,
-        method: PaymentMethod,
-        channel: String,
-        strings: UiStrings,
-        onDone: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            _busy.value = true
-            val res = repo.purchaseSubscribePackageInstant(user, pkg, finalPrice, method, channel, user.isTopTalkerDiscountEligible())
-            _busy.value = false
-            res.onSuccess {
-                _snackbarEvents.tryEmit(strings.vipActiveSuccessFormat(pkg.days))
-                onDone()
-            }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
-            }
-        }
-    }
-
     fun submitPersonalPaymentRequest(
         user: UserPrivate,
         kind: String,
@@ -791,20 +754,41 @@ class KothaViewModel(
         method: PaymentMethod,
         trxId: String,
         senderNumber: String,
+        screenshotBitmap: Bitmap?,
         strings: UiStrings,
         onDone: () -> Unit = {}
     ) {
-        if (method.isCardTransfer) {
-            if (trxId.trim().length < 3) {
-                _snackbarEvents.tryEmit(strings.fillCardTrxIdError)
-                return
-            }
-        } else if (trxId.isBlank() || senderNumber.isBlank()) {
+        if (screenshotBitmap == null) {
+            _snackbarEvents.tryEmit(strings.missingPaymentScreenshotError)
+            return
+        }
+        if (!method.isCardTransfer && !method.isBankTransfer && !ContentValidator.isValidSenderNumber(senderNumber)) {
             _snackbarEvents.tryEmit(strings.fillPaymentFieldsError)
             return
         }
+        val normalizedTrx = ContentValidator.validateTrxId(method, trxId)
+        if (normalizedTrx == null) {
+            viewModelScope.launch {
+                _busy.value = true
+                val attempts = repo.recordFakeOrDuplicateTrxAttempt().getOrDefault(0)
+                _busy.value = false
+                _snackbarEvents.tryEmit(
+                    if (attempts >= 3) strings.fakeTrxBlockedError else strings.invalidTrxIdError
+                )
+            }
+            return
+        }
+        val trxKey = ContentValidator.normalizeTrxKey(method, normalizedTrx)
         viewModelScope.launch {
             _busy.value = true
+            if (repo.isTrxIdUsed(trxKey)) {
+                val attempts = repo.recordFakeOrDuplicateTrxAttempt().getOrDefault(0)
+                _busy.value = false
+                _snackbarEvents.tryEmit(
+                    if (attempts >= 3) strings.fakeTrxBlockedError else strings.duplicateTrxIdError
+                )
+                return@launch
+            }
             val res = repo.submitPersonalPaymentRequest(
                 user = user,
                 kind = kind,
@@ -814,17 +798,26 @@ class KothaViewModel(
                 coinsAdded = coinsAdded,
                 validityDays = validityDays,
                 method = method,
-                paymentChannel = if (method.isCardTransfer) "CARD" else "PERSONAL",
-                trxId = trxId,
+                paymentChannel = method.channelCode(),
+                trxId = normalizedTrx,
+                trxKey = trxKey,
                 senderNumber = senderNumber,
+                screenshotBitmap = screenshotBitmap,
                 discountApplied = user.isTopTalkerDiscountEligible()
             )
             _busy.value = false
             res.onSuccess {
                 _snackbarEvents.tryEmit(strings.paymentPendingStatus)
                 onDone()
-            }.onFailure {
-                _snackbarEvents.tryEmit(it.localizedMessage ?: strings.actionFailedMsg)
+            }.onFailure { err ->
+                if (err is DuplicateTrxIdException) {
+                    val attempts = repo.recordFakeOrDuplicateTrxAttempt().getOrDefault(0)
+                    _snackbarEvents.tryEmit(
+                        if (attempts >= 3) strings.fakeTrxBlockedError else strings.duplicateTrxIdError
+                    )
+                } else {
+                    _snackbarEvents.tryEmit(err.localizedMessage ?: strings.actionFailedMsg)
+                }
             }
         }
     }
@@ -886,7 +879,7 @@ class KothaViewModel(
         accountDetail: String,
         strings: UiStrings
     ) {
-        if (!user.verified) {
+        if (!user.effectiveVerified()) {
             _snackbarEvents.tryEmit(strings.verifyBeforeWithdrawTitle)
             return
         }

@@ -195,6 +195,16 @@ body {
   font-size: 1.25rem;
 }
 
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lang-toggle-btn {
+  white-space: nowrap;
+}
+
 .icon-btn {
   display: none;
   border: 1px solid var(--border);
@@ -212,6 +222,16 @@ body {
   border-radius: 99px;
   background: var(--success-bg);
   color: var(--success);
+}
+
+.status-chip.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.status-chip.error {
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 
 .page-content {
@@ -480,12 +500,23 @@ tr.clickable-row:hover {
 
 .protected-photo {
   max-width: 100%;
-  max-height: 260px;
+  max-height: 440px;
+  min-height: 200px;
   object-fit: contain;
   pointer-events: none;
   user-select: none;
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
+}
+
+.payment-screenshot-img {
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+  background: #140f1f;
+  display: block;
 }
 
 .protected-overlay {

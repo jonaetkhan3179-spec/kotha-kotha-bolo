@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,6 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -54,11 +58,21 @@ class MainActivity : ComponentActivity() {
         configureAppCheck(this, intent)
 
         setContent {
+            val db = remember {
+                FirebaseFirestore.getInstance(
+                    applicationContext.getString(R.string.firestore_database_id)
+                )
+            }
             val currentUser by remember { Firebase.auth.authStateFlow() }
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
             val currentLang by remember { LanguagePreferences.observeLanguage(this) }
                 .collectAsStateWithLifecycle(initialValue = AppLang.EN)
+
+            val maintenanceState by remember(db) {
+                KothaRepository(db).observePublicMaintenanceStatus()
+            }.collectAsStateWithLifecycle(initialValue = false to "")
+            val (maintenanceMode, maintenanceMessage) = maintenanceState
 
             val scope = rememberCoroutineScope()
             val credentialManager = remember(this) { CredentialManager.create(this) }
@@ -75,15 +89,19 @@ class MainActivity : ComponentActivity() {
                     }
             }
 
-            LaunchedEffect(currentUser) {
+            LaunchedEffect(currentUser, maintenanceMode) {
                 if (currentUser == null) {
-                    attemptAutoSignIn(
-                        context = this@MainActivity,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = { checkingAutoSignIn = false },
-                        onUnauthenticated = { checkingAutoSignIn = false },
-                        scope = scope
-                    )
+                    if (maintenanceMode) {
+                        checkingAutoSignIn = false
+                    } else {
+                        attemptAutoSignIn(
+                            context = this@MainActivity,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = { checkingAutoSignIn = false },
+                            onUnauthenticated = { checkingAutoSignIn = false },
+                            scope = scope
+                        )
+                    }
                 } else {
                     checkingAutoSignIn = false
                 }
@@ -99,6 +117,8 @@ class MainActivity : ComponentActivity() {
                         OpeningScreen(
                             strings = activeStrings,
                             currentLang = currentLang,
+                            maintenanceMode = maintenanceMode,
+                            maintenanceMessage = maintenanceMessage,
                             onSelectLanguage = { lang ->
                                 scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
                             },
@@ -116,11 +136,6 @@ class MainActivity : ComponentActivity() {
             } else {
                 val signedInUser = currentUser!!
                 key(signedInUser.uid) {
-                    val db = remember {
-                        FirebaseFirestore.getInstance(
-                            applicationContext.getString(R.string.firestore_database_id)
-                        )
-                    }
                     val kothaVm: KothaViewModel = viewModel(
                         key = signedInUser.uid,
                         factory = viewModelFactory {
@@ -133,6 +148,20 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
+                    val lifecycleOwner = LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner, signedInUser.uid) {
+                        val observer = LifecycleEventObserver { _, event ->
+                            when (event) {
+                                Lifecycle.Event.ON_RESUME -> kothaVm.setOnlinePresence(true)
+                                Lifecycle.Event.ON_STOP -> kothaVm.setOnlinePresence(false)
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycleOwner.lifecycle.removeObserver(observer)
+                        }
+                    }
                     MainAppContent(
                         firebaseUser = signedInUser,
                         viewModel = kothaVm,

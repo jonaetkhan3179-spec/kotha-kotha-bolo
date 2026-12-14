@@ -1,11 +1,14 @@
 import {
   db,
   doc,
-  setDoc,
+  writeBatch,
   serverTimestamp,
   escapeHtml,
   toast
 } from "../firebase-init.js";
+import { t } from "../i18n.js";
+
+const DEFAULT_MAINT_MSG = "Server kaj cholche, 1 ghonta por aso";
 
 export function renderAppStatus(container, ctx) {
   const { data, isMainAdmin } = ctx;
@@ -14,27 +17,27 @@ export function renderAppStatus(container, ctx) {
 
   container.innerHTML = `
     <div class="panel">
-      <h3>App ON / OFF (Maintenance Control)</h3>
+      <h3>${escapeHtml(t("appStatusHeading"))}</h3>
       <div style="margin:14px 0">
-        Current App Status:
+        ${escapeHtml(t("appStatusCurrent"))}
         ${
           isMaintenance
-            ? `<span class="pill pill-danger">APP OFF (Maintenance Mode)</span>`
-            : `<span class="pill pill-ok">APP ON (Live for All Users)</span>`
+            ? `<span class="pill pill-danger">${escapeHtml(t("appStatusOffPill"))}</span>`
+            : `<span class="pill pill-ok">${escapeHtml(t("appStatusOnPill"))}</span>`
         }
       </div>
 
       ${
         !isMainAdmin
-          ? `<div class="alert alert-info">Only Main Admin can switch App ON / OFF.</div>`
+          ? `<div class="alert alert-info">${escapeHtml(t("appStatusReadOnly"))}</div>`
           : `
             <div class="field">
-              <label for="maint-msg-input">Maintenance Message Shown to Users (when OFF)</label>
-              <input id="maint-msg-input" type="text" maxlength="200" placeholder="BaatKiya - Video Chat is under maintenance. Please check back soon." value="${escapeHtml(cfg.maintenanceMessage || "")}" />
+              <label for="maint-msg-input">${escapeHtml(t("appStatusMsgLabel"))}</label>
+              <input id="maint-msg-input" type="text" maxlength="200" placeholder="${escapeHtml(DEFAULT_MAINT_MSG)}" value="${escapeHtml(cfg.maintenanceMessage || DEFAULT_MAINT_MSG)}" />
             </div>
             <div class="btn-row">
-              <button id="turn-app-on-btn" class="btn btn-success">Turn APP ON</button>
-              <button id="turn-app-off-btn" class="btn btn-danger">Turn APP OFF (Maintenance)</button>
+              <button id="turn-app-on-btn" class="btn btn-success">${escapeHtml(t("appStatusTurnOn"))}</button>
+              <button id="turn-app-off-btn" class="btn btn-danger">${escapeHtml(t("appStatusTurnOff"))}</button>
             </div>
           `
       }
@@ -44,9 +47,11 @@ export function renderAppStatus(container, ctx) {
   if (!isMainAdmin) return;
 
   async function saveStatus(nextMaint) {
-    const msg = document.getElementById("maint-msg-input").value.trim();
+    const rawMsg = document.getElementById("maint-msg-input").value.trim();
+    const msg = nextMaint ? (rawMsg || DEFAULT_MAINT_MSG) : rawMsg;
     try {
-      await setDoc(
+      const batch = writeBatch(db);
+      batch.set(
         doc(db, "app_config", "global"),
         {
           maintenanceMode: nextMaint,
@@ -55,9 +60,18 @@ export function renderAppStatus(container, ctx) {
         },
         { merge: true }
       );
-      toast(nextMaint ? "App turned OFF (Maintenance Mode active)" : "App turned ON (Live)");
+      batch.set(
+        doc(db, "app_config", "status"),
+        {
+          maintenanceMode: nextMaint,
+          maintenanceMessage: msg,
+          updatedAt: serverTimestamp()
+        }
+      );
+      await batch.commit();
+      toast(nextMaint ? t("appStatusOffToast") : t("appStatusOnToast"));
     } catch (err) {
-      toast(`Error: ${err.message}`);
+      toast(`${t("commonError")}: ${err.message}`);
     }
   }
 

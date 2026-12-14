@@ -153,6 +153,15 @@ interface UiStrings {
     val cardSenderOptionalLabel: String
     val fillCardTrxIdError: String
     val cardDetailsMissingMsg: String
+    val bankInstructionTitle: String
+    val bankInstructionBody: String
+    val selectPaymentScreenshotLabel: String
+    val selectBankReceiptLabel: String
+    val paymentScreenshotSelectedLabel: String
+    val missingPaymentScreenshotError: String
+    val invalidTrxIdError: String
+    val duplicateTrxIdError: String
+    val fakeTrxBlockedError: String
     val confirmAndPayLabel: String
     val submitPaymentRequestLabel: String
     val fillPaymentFieldsError: String
@@ -324,16 +333,28 @@ interface UiStrings {
         VoiceFilterType.CARTOON -> if (appLang == AppLang.BN) "কার্টুন" else "Cartoon"
     }
 
+    fun trxFormatHint(method: PaymentMethod): String = when (method) {
+        PaymentMethod.BKASH,
+        PaymentMethod.NAGAD,
+        PaymentMethod.UPAY,
+        PaymentMethod.MCASH,
+        PaymentMethod.TAP -> if (appLang == AppLang.BN) "১০ অক্ষরের ইংরেজি অক্ষর ও সংখ্যা (যেমন: 9AB12CD34E)" else "10-character letters & numbers (e.g. 9AB12CD34E)"
+        PaymentMethod.ROCKET -> if (appLang == AppLang.BN) "শুধুমাত্র সংখ্যা (৬-২০টি)" else "Numbers only (6-20 digits)"
+        PaymentMethod.BANK,
+        PaymentMethod.VISA,
+        PaymentMethod.MASTERCARD -> if (appLang == AppLang.BN) "সঠিক ট্রানজেকশন / রেফারেন্স আইডি লিখুন" else "Enter valid TrxID / Reference ID"
+    }
+
     fun paymentMethodDisplay(method: PaymentMethod): String = when (method) {
         PaymentMethod.BKASH -> if (appLang == AppLang.BN) "বিকাশ" else "bKash"
         PaymentMethod.NAGAD -> if (appLang == AppLang.BN) "নগদ" else "Nagad"
         PaymentMethod.ROCKET -> if (appLang == AppLang.BN) "রকেট" else "Rocket"
-        PaymentMethod.BANK -> if (appLang == AppLang.BN) "ব্যাংক" else "Bank"
+        PaymentMethod.BANK -> if (appLang == AppLang.BN) "ব্যাংক অ্যাকাউন্ট" else "Bank Account"
         PaymentMethod.MCASH -> if (appLang == AppLang.BN) "এমক্যাশ" else "mCash"
         PaymentMethod.UPAY -> if (appLang == AppLang.BN) "উপায়" else "Upay"
         PaymentMethod.TAP -> if (appLang == AppLang.BN) "ট্যাপ" else "Tap"
-        PaymentMethod.VISA -> if (appLang == AppLang.BN) "ভিসা কার্ড পেমেন্ট" else "Visa Card Payment"
-        PaymentMethod.MASTERCARD -> if (appLang == AppLang.BN) "মাস্টারকার্ড পেমেন্ট" else "Mastercard Payment"
+        PaymentMethod.VISA -> if (appLang == AppLang.BN) "ভিসা কার্ড" else "Visa Card"
+        PaymentMethod.MASTERCARD -> if (appLang == AppLang.BN) "মাস্টারকার্ড" else "Master Card"
     }
 
     fun withdrawMethodDisplay(method: WithdrawMethod): String = when (method) {

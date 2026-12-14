@@ -90,19 +90,25 @@ class ExampleUnitTest {
         assertEquals(4.0, cfg.feePercentFor(WithdrawMethod.BKASH), 0.01)
         assertEquals(7.0, cfg.feePercentFor(WithdrawMethod.PAYONEER), 0.01)
 
-        assertTrue(PaymentMethod.BKASH.supportsMerchant)
-        assertTrue(PaymentMethod.NAGAD.supportsMerchant)
-        assertTrue(PaymentMethod.ROCKET.supportsMerchant)
-        assertFalse(PaymentMethod.BANK.supportsMerchant)
+        assertEquals("PERSONAL", PaymentMethod.BKASH.channelCode())
+        assertEquals("PERSONAL", PaymentMethod.NAGAD.channelCode())
+        assertEquals("PERSONAL", PaymentMethod.ROCKET.channelCode())
+        assertEquals("PERSONAL", PaymentMethod.UPAY.channelCode())
+        assertEquals("PERSONAL", PaymentMethod.MCASH.channelCode())
+        assertEquals("PERSONAL", PaymentMethod.TAP.channelCode())
+        assertTrue(PaymentMethod.BANK.isBankTransfer)
         assertTrue(PaymentMethod.VISA.isCardTransfer)
         assertTrue(PaymentMethod.MASTERCARD.isCardTransfer)
-        assertFalse(PaymentMethod.VISA.supportsMerchant)
-        assertFalse(PaymentMethod.MASTERCARD.supportsMerchant)
+        assertEquals("BANK", PaymentMethod.BANK.channelCode())
+        assertEquals("CARD", PaymentMethod.VISA.channelCode())
+        assertEquals("CARD", PaymentMethod.MASTERCARD.channelCode())
     }
 
     @Test
     fun userPrivate_andContentValidator_enforceRules() {
         val user = UserPrivate(verified = true, topTalker = true)
+        assertTrue(user.effectiveVerified())
+        assertTrue(UserPrivate(isVerified = true).effectiveVerified())
         assertTrue(user.isTopTalkerDiscountEligible())
         assertFalse(UserPrivate(verified = false, topTalker = true).isTopTalkerDiscountEligible())
 
@@ -110,6 +116,35 @@ class ExampleUnitTest {
         assertEquals(AboutMeValidationError.PHONE_NUMBER, ContentValidator.validateAboutMeError("Call me 01712345678"))
         assertEquals(AboutMeValidationError.SOCIAL_LINK, ContentValidator.validateAboutMeError("Follow https://t.me/test"))
         assertEquals(AboutMeValidationError.BAD_WORDS, ContentValidator.validateAboutMeError("you scam"))
+
+        // TrxID validation per method
+        assertEquals("AB12CD34EF", ContentValidator.validateTrxId(PaymentMethod.BKASH, " ab12cd34ef "))
+        assertNull(ContentValidator.validateTrxId(PaymentMethod.BKASH, "SHORT1"))
+        assertNull(ContentValidator.validateTrxId(PaymentMethod.NAGAD, "123456789!"))
+        assertEquals("1234567890", ContentValidator.validateTrxId(PaymentMethod.ROCKET, "1234567890"))
+        assertNull(ContentValidator.validateTrxId(PaymentMethod.ROCKET, "ABC1234567"))
+        assertEquals("WISE-REF-998811", ContentValidator.validateTrxId(PaymentMethod.VISA, "wise-ref-998811"))
+        assertEquals("BANK-998877", ContentValidator.validateTrxId(PaymentMethod.BANK, "bank-998877"))
+        assertEquals("BKASH_AB12CD34EF", ContentValidator.normalizeTrxKey(PaymentMethod.BKASH, "ab12cd34ef"))
+        assertTrue(ContentValidator.isValidSenderNumber("01711223344"))
+        assertFalse(ContentValidator.isValidSenderNumber("1234"))
+    }
+
+    @Test
+    fun paymentWarnings_maintenanceAndPrivacyStrings_matchRequirements() {
+        val en = stringsFor(AppLang.EN)
+        val bn = stringsFor(AppLang.BN)
+
+        assertEquals("Sothik TrxID din", en.invalidTrxIdError)
+        assertEquals("Sothik TrxID din", bn.invalidTrxIdError)
+        assertEquals("Ei TrxID age bebohar kora hoyeche", en.duplicateTrxIdError)
+        assertEquals("Ei TrxID age bebohar kora hoyeche", bn.duplicateTrxIdError)
+        assertEquals("Vua TrxID dewar karone apni 1 diner jonno block", en.fakeTrxBlockedError)
+        assertEquals("Vua TrxID dewar karone apni 1 diner jonno block", bn.fakeTrxBlockedError)
+        assertEquals("Server kaj cholche, 1 ghonta por aso", en.defaultMaintenanceMessage)
+        assertEquals("Server kaj cholche, 1 ghonta por aso", bn.defaultMaintenanceMessage)
+        assertTrue(en.privacyBody.contains("Vua TrxID dile 1 diner jonno block hoben"))
+        assertTrue(bn.privacyBody.contains("Vua TrxID dile 1 diner jonno block hoben"))
     }
 
     @Test

@@ -11,10 +11,11 @@ import {
   fmtDate,
   toast
 } from "../firebase-init.js";
+import { t } from "../i18n.js";
 
 export function renderWithdraws(container, ctx) {
   if (!ctx.isMainAdmin) {
-    container.innerHTML = `<div class="alert alert-error">Main Admin only.</div>`;
+    container.innerHTML = `<div class="alert alert-error">${escapeHtml(t("mainAdminOnly"))}</div>`;
     return;
   }
 
@@ -24,22 +25,22 @@ export function renderWithdraws(container, ctx) {
 
   container.innerHTML = `
     <div class="panel">
-      <h3>Pending / Approved Withdraw Requests (${pending.length})</h3>
+      <h3>${escapeHtml(t("wdPendingHeading", { count: pending.length }))}</h3>
       ${
         pending.length === 0
-          ? `<p class="muted">No pending withdraw requests.</p>`
+          ? `<p class="muted">${escapeHtml(t("wdNoPending"))}</p>`
           : `<div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Name</th>
-                    <th>Amount</th>
-                    <th>Method</th>
-                    <th>Account / Email</th>
-                    <th>Fee</th>
-                    <th>Net Payout</th>
-                    <th>Status</th>
-                    <th>Actions</th>
+                    <th>${escapeHtml(t("wdName"))}</th>
+                    <th>${escapeHtml(t("commonAmount"))}</th>
+                    <th>${escapeHtml(t("commonMethod"))}</th>
+                    <th>${escapeHtml(t("wdAccount"))}</th>
+                    <th>${escapeHtml(t("wdFee"))}</th>
+                    <th>${escapeHtml(t("wdNetPayout"))}</th>
+                    <th>${escapeHtml(t("commonStatus"))}</th>
+                    <th>${escapeHtml(t("commonActions"))}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -56,9 +57,9 @@ export function renderWithdraws(container, ctx) {
                       <td><span class="pill pill-warn">${escapeHtml(w.status)}</span></td>
                       <td>
                         <div class="btn-row">
-                          ${w.status === "PENDING" ? `<button class="btn btn-secondary btn-sm wd-approve">Approve</button>` : ""}
-                          <button class="btn btn-success btn-sm wd-sent">Money Sent</button>
-                          <button class="btn btn-danger btn-sm wd-reject">Reject</button>
+                          ${w.status === "PENDING" ? `<button class="btn btn-secondary btn-sm wd-approve">${escapeHtml(t("wdApproveBtn"))}</button>` : ""}
+                          <button class="btn btn-success btn-sm wd-sent">${escapeHtml(t("wdSentBtn"))}</button>
+                          <button class="btn btn-danger btn-sm wd-reject">${escapeHtml(t("wdRejectBtn"))}</button>
                         </div>
                       </td>
                     </tr>
@@ -72,10 +73,10 @@ export function renderWithdraws(container, ctx) {
     </div>
 
     <div class="panel">
-      <h3>Completed Withdraw History</h3>
+      <h3>${escapeHtml(t("wdCompletedHeading"))}</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>Amount</th><th>Net</th><th>Method</th><th>Account</th><th>Status</th></tr></thead>
+          <thead><tr><th>${escapeHtml(t("wdName"))}</th><th>${escapeHtml(t("commonAmount"))}</th><th>${escapeHtml(t("wdNetPayout"))}</th><th>${escapeHtml(t("commonMethod"))}</th><th>${escapeHtml(t("wdAccount"))}</th><th>${escapeHtml(t("commonStatus"))}</th></tr></thead>
           <tbody>
             ${done
               .map(
@@ -100,14 +101,16 @@ export function renderWithdraws(container, ctx) {
   container.querySelectorAll(".wd-approve").forEach((btn) => {
     btn.onclick = async () => {
       const id = btn.closest("[data-withdraw-id]").dataset.withdrawId;
+      btn.disabled = true;
       try {
         await updateDoc(doc(db, "withdraw_requests", id), {
           status: "APPROVED",
           updatedAt: serverTimestamp()
         });
-        toast("Marked APPROVED. Ready to send money.");
+        toast(t("wdApprovedToast"));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });
@@ -117,6 +120,7 @@ export function renderWithdraws(container, ctx) {
       const id = btn.closest("[data-withdraw-id]").dataset.withdrawId;
       const w = pending.find((x) => x.id === id);
       if (!w) return;
+      btn.disabled = true;
       try {
         const batch = writeBatch(db);
         batch.update(doc(db, "withdraw_requests", id), {
@@ -137,9 +141,10 @@ export function renderWithdraws(container, ctx) {
           createdAt: serverTimestamp()
         });
         await batch.commit();
-        toast(`Money Sent for ${w.userName}!`);
+        toast(t("wdSentToast", { name: w.userName }));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });
@@ -149,6 +154,7 @@ export function renderWithdraws(container, ctx) {
       const id = btn.closest("[data-withdraw-id]").dataset.withdrawId;
       const w = pending.find((x) => x.id === id);
       if (!w) return;
+      btn.disabled = true;
       try {
         const batch = writeBatch(db);
         batch.update(doc(db, "withdraw_requests", id), {
@@ -170,9 +176,10 @@ export function renderWithdraws(container, ctx) {
           createdAt: serverTimestamp()
         });
         await batch.commit();
-        toast(`Rejected withdraw & returned ${fmtTaka(w.amountTaka)} to ${w.userName}.`);
+        toast(t("wdRejectedToast", { amt: fmtTaka(w.amountTaka), name: w.userName }));
       } catch (err) {
-        toast(`Error: ${err.message}`);
+        btn.disabled = false;
+        toast(`${t("commonError")}: ${err.message}`);
       }
     };
   });

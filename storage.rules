@@ -1,0 +1,34 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isMainAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             request.auth.token.email == 'jonaetkhan3179@gmail.com' &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isImageUnderLimit(maxBytes) {
+      return request.resource != null &&
+             request.resource.size <= maxBytes &&
+             request.resource.contentType.matches('image/.*');
+    }
+
+    match /verification/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isMainAdmin());
+      allow write: if isSignedIn() && request.auth.uid == userId && isImageUnderLimit(5 * 1024 * 1024);
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isMainAdmin());
+    }
+
+    match /payment_screenshots/{userId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isMainAdmin());
+      allow write: if isSignedIn() && request.auth.uid == userId && isImageUnderLimit(5 * 1024 * 1024);
+      allow delete: if isMainAdmin();
+    }
+  }
+}

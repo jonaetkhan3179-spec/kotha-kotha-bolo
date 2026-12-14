@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 
 object KothaConstants {
@@ -106,18 +107,24 @@ data class GiftItem(
 
 enum class PaymentMethod(
     val code: String,
-    val supportsMerchant: Boolean,
+    val isBankTransfer: Boolean = false,
     val isCardTransfer: Boolean = false
 ) {
-    BKASH("BKASH", supportsMerchant = true),
-    NAGAD("NAGAD", supportsMerchant = true),
-    ROCKET("ROCKET", supportsMerchant = true),
-    BANK("BANK", supportsMerchant = false),
-    MCASH("MCASH", supportsMerchant = false),
-    UPAY("UPAY", supportsMerchant = false),
-    TAP("TAP", supportsMerchant = false),
-    VISA("VISA", supportsMerchant = false, isCardTransfer = true),
-    MASTERCARD("MASTERCARD", supportsMerchant = false, isCardTransfer = true)
+    BKASH("BKASH"),
+    NAGAD("NAGAD"),
+    ROCKET("ROCKET"),
+    UPAY("UPAY"),
+    MCASH("MCASH"),
+    TAP("TAP"),
+    BANK("BANK", isBankTransfer = true),
+    VISA("VISA", isCardTransfer = true),
+    MASTERCARD("MASTERCARD", isCardTransfer = true);
+
+    fun channelCode(): String = when {
+        isCardTransfer -> "CARD"
+        isBankTransfer -> "BANK"
+        else -> "PERSONAL"
+    }
 }
 
 enum class WithdrawMethod(
@@ -174,6 +181,8 @@ data class UserPrivate(
     val subscriptionEndDateMs: Long = 0L,
     val subscriptionCancelled: Boolean = false,
     val verified: Boolean = false,
+    @get:PropertyName("isVerified")
+    val isVerified: Boolean = false,
     val verificationStatus: String = "NONE",
     val verificationRejectReason: String = "",
     val topTalker: Boolean = false,
@@ -185,16 +194,18 @@ data class UserPrivate(
     val banLevel: Long = 0L,
     val bannedUntilMs: Long = 0L,
     val warningMessage: String = "",
+    val fakeTrxAttempts: Long = 0L,
     val blockedUids: List<String> = emptyList(),
     val friendedUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun effectiveVerified(): Boolean = verified || isVerified
     fun totalVideoCallsAvailable(): Long = freeVideoCallsLeft + dailyBonusVideoLeft
     fun totalAudioCallsAvailable(): Long = freeAudioCallsLeft + dailyBonusAudioLeft
     fun isSubscriptionValidNow(nowMs: Long = System.currentTimeMillis()): Boolean =
         subscriptionActive && subscriptionEndDateMs > nowMs
-    fun isTopTalkerDiscountEligible(): Boolean = verified && topTalker
+    fun isTopTalkerDiscountEligible(): Boolean = effectiveVerified() && topTalker
     fun isBannedNow(nowMs: Long = System.currentTimeMillis()): Boolean =
         banLevel >= 3 || (bannedUntilMs > nowMs)
 }
@@ -217,6 +228,8 @@ data class PublicProfile(
     val online: Boolean = true,
     val freeNow: Boolean = true,
     val verified: Boolean = false,
+    @get:PropertyName("isVerified")
+    val isVerified: Boolean = false,
     val topTalker: Boolean = false,
     val showStatsPublicly: Boolean = false,
     val totalTalkMinutes: Long = 0L,
@@ -224,7 +237,9 @@ data class PublicProfile(
     @ServerTimestamp val lastOnlineAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun effectiveVerified(): Boolean = verified || isVerified
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -315,6 +330,8 @@ data class PaymentRequest(
     val paymentChannel: String = "PERSONAL",
     val trxId: String = "",
     val senderNumber: String = "",
+    val screenshotPhotoURL: String = "",
+    val screenshotPhotoBase64: String = "",
     val discountApplied: Boolean = false,
     val status: String = "PENDING",
     val rejectReason: String = "",
@@ -408,9 +425,9 @@ data class AppConfig(
     }.trim()
 
     fun personalNumberFor(method: PaymentMethod): String = when (method) {
-        PaymentMethod.BKASH -> bkashPersonal
-        PaymentMethod.NAGAD -> nagadPersonal
-        PaymentMethod.ROCKET -> rocketPersonal
+        PaymentMethod.BKASH -> bkashPersonal.ifBlank { bkashMerchant }
+        PaymentMethod.NAGAD -> nagadPersonal.ifBlank { nagadMerchant }
+        PaymentMethod.ROCKET -> rocketPersonal.ifBlank { rocketMerchant }
         PaymentMethod.BANK -> bankAccount
         PaymentMethod.MCASH -> mcashNumber
         PaymentMethod.UPAY -> upayNumber

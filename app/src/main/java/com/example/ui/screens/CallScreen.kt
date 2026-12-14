@@ -195,13 +195,13 @@ fun CallScreen(
             UserAvatar(
                 avatarUrl = callState.peer.avatarUrl,
                 size = 156.dp,
-                verified = callState.peer.verified,
+                verified = callState.peer.effectiveVerified(),
                 online = true
             )
             Spacer(Modifier.height(16.dp))
             VerifiedNameRow(
                 name = "${callState.peer.displayName}, ${callState.peer.age}",
-                verified = callState.peer.verified,
+                verified = callState.peer.effectiveVerified(),
                 style = MaterialTheme.typography.headlineSmall
             )
             Text(

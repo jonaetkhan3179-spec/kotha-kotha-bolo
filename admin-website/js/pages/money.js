@@ -1,8 +1,9 @@
 import { escapeHtml, fmtTaka, fmtDate, isToday } from "../firebase-init.js";
+import { t } from "../i18n.js";
 
 export function renderMoneyReport(container, ctx) {
   if (!ctx.isMainAdmin) {
-    container.innerHTML = `<div class="alert alert-error">Main Admin only. Moderators cannot view Money Report.</div>`;
+    container.innerHTML = `<div class="alert alert-error">${escapeHtml(t("mainAdminOnly"))}</div>`;
     return;
   }
 
@@ -10,9 +11,9 @@ export function renderMoneyReport(container, ctx) {
   const gifts = ctx.data.giftTransactions || [];
   const withdraws = ctx.data.withdraws || [];
 
-  const coinSales = txs.filter((t) => t.kind === "COIN").reduce((s, t) => s + Number(t.amountTaka || 0), 0);
-  const subSales = txs.filter((t) => t.kind === "SUBSCRIBE").reduce((s, t) => s + Number(t.amountTaka || 0), 0);
-  const todaySales = txs.filter((t) => isToday(t.createdAt)).reduce((s, t) => s + Number(t.amountTaka || 0), 0);
+  const coinSales = txs.filter((tx) => tx.kind === "COIN").reduce((s, tx) => s + Number(tx.amountTaka || 0), 0);
+  const subSales = txs.filter((tx) => tx.kind === "SUBSCRIBE").reduce((s, tx) => s + Number(tx.amountTaka || 0), 0);
+  const todaySales = txs.filter((tx) => isToday(tx.createdAt)).reduce((s, tx) => s + Number(tx.amountTaka || 0), 0);
 
   const giftReceiver40 = gifts.reduce((s, g) => s + Number(g.receiverTaka || 0), 0);
   const giftOwner60 = gifts.reduce((s, g) => s + Number(g.ownerTaka || 0), 0);
@@ -22,32 +23,32 @@ export function renderMoneyReport(container, ctx) {
 
   container.innerHTML = `
     <div class="cards-6">
-      <div class="big-card highlight"><div class="card-label">Total Revenue (Coins + VIP)</div><div class="card-value">${fmtTaka(coinSales + subSales)}</div></div>
-      <div class="big-card"><div class="card-label">Today Total Sales</div><div class="card-value">${fmtTaka(todaySales)}</div></div>
-      <div class="big-card"><div class="card-label">Coin Package Sales</div><div class="card-value">${fmtTaka(coinSales)}</div></div>
-      <div class="big-card"><div class="card-label">Subscribe Package Sales</div><div class="card-value">${fmtTaka(subSales)}</div></div>
-      <div class="big-card"><div class="card-label">Gift 40% User Earnings</div><div class="card-value">${fmtTaka(giftReceiver40)}</div></div>
-      <div class="big-card highlight"><div class="card-label">Gift 60% Owner Share</div><div class="card-value">${fmtTaka(giftOwner60)}</div><div class="muted small">Paid Withdraws: ${fmtTaka(sentWithdraws)}</div></div>
+      <div class="big-card highlight"><div class="card-label">${escapeHtml(t("moneyTotalRev"))}</div><div class="card-value">${fmtTaka(coinSales + subSales)}</div></div>
+      <div class="big-card"><div class="card-label">${escapeHtml(t("moneyTodaySales"))}</div><div class="card-value">${fmtTaka(todaySales)}</div></div>
+      <div class="big-card"><div class="card-label">${escapeHtml(t("moneyCoinSales"))}</div><div class="card-value">${fmtTaka(coinSales)}</div></div>
+      <div class="big-card"><div class="card-label">${escapeHtml(t("moneySubSales"))}</div><div class="card-value">${fmtTaka(subSales)}</div></div>
+      <div class="big-card"><div class="card-label">${escapeHtml(t("moneyGift40"))}</div><div class="card-value">${fmtTaka(giftReceiver40)}</div></div>
+      <div class="big-card highlight"><div class="card-label">${escapeHtml(t("moneyGift60"))}</div><div class="card-value">${fmtTaka(giftOwner60)}</div><div class="muted small">${escapeHtml(t("moneyPaidWithdraws", { amt: fmtTaka(sentWithdraws) }))}</div></div>
     </div>
 
     <div class="panel">
-      <h3>Recent Revenue Transactions (${txs.length})</h3>
+      <h3>${escapeHtml(t("moneyRecentTx", { count: txs.length }))}</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>User</th><th>Type</th><th>Package</th><th>Amount</th><th>Method</th><th>Channel</th><th>Date</th></tr></thead>
+          <thead><tr><th>${escapeHtml(t("commonUser"))}</th><th>${escapeHtml(t("verDocType"))}</th><th>${escapeHtml(t("commonPackage"))}</th><th>${escapeHtml(t("commonAmount"))}</th><th>${escapeHtml(t("commonMethod"))}</th><th>${escapeHtml(t("moneyChannel"))}</th><th>${escapeHtml(t("commonDate"))}</th></tr></thead>
           <tbody>
             ${txs
               .slice(0, 30)
               .map(
-                (t) => `
+                (tx) => `
               <tr>
-                <td>${escapeHtml(t.userName || t.userId)}</td>
-                <td><span class="pill pill-purple">${escapeHtml(t.kind)}</span></td>
-                <td>${escapeHtml(t.packageName)}</td>
-                <td><strong>${fmtTaka(t.amountTaka)}</strong></td>
-                <td>${escapeHtml(t.paymentMethod)}</td>
-                <td>${escapeHtml(t.paymentChannel || "-")}</td>
-                <td>${fmtDate(t.createdAt)}</td>
+                <td>${escapeHtml(tx.userName || tx.userId)}</td>
+                <td><span class="pill pill-purple">${escapeHtml(tx.kind)}</span></td>
+                <td>${escapeHtml(tx.packageName)}</td>
+                <td><strong>${fmtTaka(tx.amountTaka)}</strong></td>
+                <td>${escapeHtml(tx.paymentMethod)}</td>
+                <td>${escapeHtml(tx.paymentChannel || "-")}</td>
+                <td>${fmtDate(tx.createdAt)}</td>
               </tr>
             `
               )

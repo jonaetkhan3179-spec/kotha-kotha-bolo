@@ -13,6 +13,7 @@ import {
   escapeHtml,
   toast
 } from "./firebase-init.js";
+import { t } from "./i18n.js";
 
 const DEVICE_STORAGE_KEY = "baatkiya_admin_device_id";
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,8 +68,6 @@ async function dispatchOtpToPhone({ adminPhone, otpCode, smsWebhookUrl }) {
     }
     return { mode: "SMS_WEBHOOK" };
   }
-  // If Admin hasn't connected an SMS gateway webhook yet in Admin Settings,
-  // deliver via secure in-session Admin notification so Main Admin isn't locked out before setup.
   return { mode: "SESSION_SETUP", code: otpCode };
 }
 
@@ -94,13 +93,10 @@ export async function logoutAdminSession(uid) {
   await signOut(auth);
 }
 
-/**
- * Renders the Email + Google Auth + Password + 30-day Trusted Device OTP flow
- * inside #auth-step-container, resolving once the Admin/Moderator passes all checks.
- */
 export function renderAuthGate({ onAuthenticated }) {
   const container = document.getElementById("auth-step-container");
   const errorBox = document.getElementById("auth-error");
+  let lastViewFn = null;
 
   function setError(msg) {
     if (!msg) {
@@ -113,20 +109,21 @@ export function renderAuthGate({ onAuthenticated }) {
   }
 
   function renderEmailSignIn() {
+    lastViewFn = () => renderEmailSignIn();
     setError("");
     container.innerHTML = `
-      <p class="muted small">Step 1: Enter Admin or Moderator Email and verify Google identity.</p>
+      <p class="muted small">${escapeHtml(t("authStep1Desc"))}</p>
       <div class="field">
-        <label for="login-email-input">Admin / Moderator Email</label>
+        <label for="login-email-input">${escapeHtml(t("authEmailLabel"))}</label>
         <input id="login-email-input" type="email" placeholder="jonaetkhan3179@gmail.com" value="${MAIN_ADMIN_EMAIL}" />
       </div>
-      <button id="google-verify-btn" class="btn btn-primary btn-full">Verify Email & Continue</button>
+      <button id="google-verify-btn" class="btn btn-primary btn-full">${escapeHtml(t("authVerifyEmailBtn"))}</button>
     `;
 
     document.getElementById("google-verify-btn").onclick = async () => {
       const enteredEmail = document.getElementById("login-email-input").value.trim().toLowerCase();
       if (!enteredEmail) {
-        setError("Please enter your authorized email address.");
+        setError(t("authEnterValidEmail"));
         return;
       }
       try {
@@ -134,7 +131,7 @@ export function renderAuthGate({ onAuthenticated }) {
         const user = res.user;
         if ((user.email || "").toLowerCase() !== enteredEmail) {
           await signOut(auth);
-          setError(`Signed in as ${user.email}, which does not match ${enteredEmail}.`);
+          setError(t("authEmailMismatch", { email: user.email, expected: enteredEmail }));
           return;
         }
         await handleSignedInFirebaseUser(user);
@@ -154,11 +151,10 @@ export function renderAuthGate({ onAuthenticated }) {
     if (!snap.exists()) {
       if (!isMainEmail) {
         await signOut(auth);
-        setError("Access denied. Only Main Admin or added Moderators can enter this website.");
+        setError(t("authAccessDenied"));
         renderEmailSignIn();
         return;
       }
-      // First-time Main Admin setup: Email + Create Password + Save Admin Phone for OTP
       renderFirstTimeMainAdminSetup(firebaseUser, adminRef);
       return;
     }
@@ -173,24 +169,25 @@ export function renderAuthGate({ onAuthenticated }) {
   }
 
   function renderFirstTimeMainAdminSetup(firebaseUser, adminRef) {
+    lastViewFn = () => renderFirstTimeMainAdminSetup(firebaseUser, adminRef);
     container.innerHTML = `
-      <div class="alert alert-info">First-time Main Admin Setup (${escapeHtml(firebaseUser.email)})</div>
+      <div class="alert alert-info">${escapeHtml(t("authFirstTimeSetup", { email: firebaseUser.email }))}</div>
       <div class="field" style="margin-top:12px">
-        <label for="setup-phone">Admin Phone Number (for OTP)</label>
+        <label for="setup-phone">${escapeHtml(t("authPhoneLabel"))}</label>
         <input id="setup-phone" type="tel" placeholder="+8801XXXXXXXXX" />
       </div>
       <div class="field">
-        <label for="setup-pass">Create Admin Password (min 6 chars)</label>
-        <input id="setup-pass" type="password" placeholder="Create strong password" />
+        <label for="setup-pass">${escapeHtml(t("authCreatePassLabel"))}</label>
+        <input id="setup-pass" type="password" placeholder="******" />
       </div>
-      <button id="setup-save-btn" class="btn btn-primary btn-full">Save Credentials & Continue to OTP</button>
+      <button id="setup-save-btn" class="btn btn-primary btn-full">${escapeHtml(t("authSaveSetupBtn"))}</button>
     `;
 
     document.getElementById("setup-save-btn").onclick = async () => {
       const phone = document.getElementById("setup-phone").value.trim();
       const pass = document.getElementById("setup-pass").value;
       if (phone.length < 7 || pass.length < 6) {
-        setError("Enter a valid Admin phone number and a password with at least 6 characters.");
+        setError(t("authSetupInvalid"));
         return;
       }
       try {
@@ -216,24 +213,25 @@ export function renderAuthGate({ onAuthenticated }) {
   }
 
   function renderSetPasswordScreen(firebaseUser, adminRef, adminData) {
+    lastViewFn = () => renderSetPasswordScreen(firebaseUser, adminRef, adminData);
     container.innerHTML = `
-      <div class="alert alert-info">Set your Password & Phone for ${escapeHtml(firebaseUser.email)}</div>
+      <div class="alert alert-info">${escapeHtml(t("authSetPassTitle", { email: firebaseUser.email }))}</div>
       <div class="field" style="margin-top:12px">
-        <label for="mod-phone">Phone Number</label>
+        <label for="mod-phone">${escapeHtml(t("authPhoneShortLabel"))}</label>
         <input id="mod-phone" type="tel" value="${escapeHtml(adminData.adminPhone || "")}" placeholder="+8801XXXXXXXXX" />
       </div>
       <div class="field">
-        <label for="mod-pass">Create Password (min 6 chars)</label>
-        <input id="mod-pass" type="password" placeholder="Create password" />
+        <label for="mod-pass">${escapeHtml(t("authCreatePassShort"))}</label>
+        <input id="mod-pass" type="password" placeholder="******" />
       </div>
-      <button id="mod-save-btn" class="btn btn-primary btn-full">Save Password</button>
+      <button id="mod-save-btn" class="btn btn-primary btn-full">${escapeHtml(t("authSavePassBtn"))}</button>
     `;
 
     document.getElementById("mod-save-btn").onclick = async () => {
       const phone = document.getElementById("mod-phone").value.trim();
       const pass = document.getElementById("mod-pass").value;
       if (pass.length < 6) {
-        setError("Password must be at least 6 characters.");
+        setError(t("authPassTooShort"));
         return;
       }
       try {
@@ -252,22 +250,23 @@ export function renderAuthGate({ onAuthenticated }) {
   }
 
   function renderPasswordStep(firebaseUser, adminRef, adminData) {
+    lastViewFn = () => renderPasswordStep(firebaseUser, adminRef, adminData);
     setError("");
     const deviceId = getOrCreateDeviceId();
     const trusted = isDeviceTrusted(adminData, deviceId);
 
     container.innerHTML = `
       <p class="muted small">
-        Signed in as <strong>${escapeHtml(firebaseUser.email)}</strong> (${escapeHtml(adminData.role)}).<br/>
-        Device Status: <strong>${trusted ? "Trusted Device (Valid up to 30 days - No OTP needed)" : "New / Unverified Device (OTP Required)"}</strong>
+        ${escapeHtml(t("authSignedInAs"))} <strong>${escapeHtml(firebaseUser.email)}</strong> (${escapeHtml(adminData.role)}).<br/>
+        ${escapeHtml(t("authDeviceStatus"))} <strong>${escapeHtml(trusted ? t("authDeviceTrusted") : t("authDeviceUntrusted"))}</strong>
       </p>
       <div class="field">
-        <label for="admin-password-input">Admin Password</label>
-        <input id="admin-password-input" type="password" placeholder="Enter your password" />
+        <label for="admin-password-input">${escapeHtml(t("authPasswordLabel"))}</label>
+        <input id="admin-password-input" type="password" placeholder="${escapeHtml(t("authPasswordPlaceholder"))}" />
       </div>
       <div class="btn-row">
-        <button id="verify-password-btn" class="btn btn-primary" style="flex:1">Login</button>
-        <button id="switch-account-btn" class="btn btn-secondary">Switch Account</button>
+        <button id="verify-password-btn" class="btn btn-primary" style="flex:1">${escapeHtml(t("authLoginBtn"))}</button>
+        <button id="switch-account-btn" class="btn btn-secondary">${escapeHtml(t("authSwitchBtn"))}</button>
       </div>
     `;
 
@@ -279,12 +278,12 @@ export function renderAuthGate({ onAuthenticated }) {
     document.getElementById("verify-password-btn").onclick = async () => {
       const pass = document.getElementById("admin-password-input").value;
       if (!pass) {
-        setError("Please enter your password.");
+        setError(t("authEnterPass"));
         return;
       }
       const hash = await sha256Password(firebaseUser.uid, pass);
       if (hash !== adminData.passwordHash) {
-        setError("Incorrect password.");
+        setError(t("authWrongPass"));
         return;
       }
       await startOtpIfRequired(firebaseUser, adminRef, adminData);
@@ -299,14 +298,12 @@ export function renderAuthGate({ onAuthenticated }) {
       return;
     }
 
-    // Generate 6-digit OTP & send to saved Admin phone number
     let targetPhone = adminData.adminPhone || "";
     if (!targetPhone && adminData.role === "MODERATOR") {
-      // Moderators verify using their own phone or fallback notice
       targetPhone = adminData.email;
     }
     if (!targetPhone) {
-      setError("Admin phone number is not saved yet. Please set Admin phone number in Admin Settings.");
+      setError(t("authNoPhone"));
       return;
     }
 
@@ -323,51 +320,56 @@ export function renderAuthGate({ onAuthenticated }) {
       return;
     }
 
-    const setupNotice =
-      dispatchResult.mode === "SESSION_SETUP"
-        ? `<div class="alert alert-info">SMS Gateway Webhook is not configured in Admin Settings yet. Verification Code: <strong>${dispatchResult.code}</strong> (Configure SMS Webhook URL in Admin Settings for live carrier SMS to ${escapeHtml(maskPhone(targetPhone))}).</div>`
-        : `<div class="alert alert-info">6-digit OTP sent to Admin Phone: <strong>${escapeHtml(maskPhone(targetPhone))}</strong></div>`;
+    const drawOtpView = () => {
+      lastViewFn = drawOtpView;
+      const setupNotice =
+        dispatchResult.mode === "SESSION_SETUP"
+          ? `<div class="alert alert-info">${escapeHtml(t("authOtpSetupNotice", { code: dispatchResult.code, phone: maskPhone(targetPhone) }))}</div>`
+          : `<div class="alert alert-info">${escapeHtml(t("authOtpSentNotice", { phone: maskPhone(targetPhone) }))}</div>`;
 
-    container.innerHTML = `
-      ${setupNotice}
-      <div class="field" style="margin-top:12px">
-        <label for="otp-code-input">Enter 6-Digit OTP</label>
-        <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit OTP" />
-      </div>
-      <div class="btn-row">
-        <button id="verify-otp-btn" class="btn btn-primary" style="flex:1">Verify OTP & Trust Device (30 Days)</button>
-        <button id="resend-otp-btn" class="btn btn-secondary">Resend</button>
-      </div>
-    `;
+      container.innerHTML = `
+        ${setupNotice}
+        <div class="field" style="margin-top:12px">
+          <label for="otp-code-input">${escapeHtml(t("authEnterOtpLabel"))}</label>
+          <input id="otp-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="${escapeHtml(t("authOtpPlaceholder"))}" />
+        </div>
+        <div class="btn-row">
+          <button id="verify-otp-btn" class="btn btn-primary" style="flex:1">${escapeHtml(t("authVerifyOtpBtn"))}</button>
+          <button id="resend-otp-btn" class="btn btn-secondary">${escapeHtml(t("authResendBtn"))}</button>
+        </div>
+      `;
 
-    document.getElementById("resend-otp-btn").onclick = () => startOtpIfRequired(firebaseUser, adminRef, adminData);
+      document.getElementById("resend-otp-btn").onclick = () => startOtpIfRequired(firebaseUser, adminRef, adminData);
 
-    document.getElementById("verify-otp-btn").onclick = async () => {
-      const entered = document.getElementById("otp-code-input").value.trim();
-      if (entered !== otpCode) {
-        setError("Invalid OTP code. Please try again.");
-        return;
-      }
-      const nowMs = Date.now();
-      const updatedDevices = {
-        ...(adminData.trustedDevices || {}),
-        [deviceId]: {
-          label: navigator.userAgent.slice(0, 64),
-          trustedAtMs: nowMs,
-          expiresAtMs: computeTrustedUntil(nowMs)
+      document.getElementById("verify-otp-btn").onclick = async () => {
+        const entered = document.getElementById("otp-code-input").value.trim();
+        if (entered !== otpCode) {
+          setError(t("authInvalidOtp"));
+          return;
         }
+        const nowMs = Date.now();
+        const updatedDevices = {
+          ...(adminData.trustedDevices || {}),
+          [deviceId]: {
+            label: navigator.userAgent.slice(0, 64),
+            trustedAtMs: nowMs,
+            expiresAtMs: computeTrustedUntil(nowMs)
+          }
+        };
+        await updateDoc(adminRef, {
+          trustedDevices: updatedDevices,
+          updatedAt: serverTimestamp()
+        });
+        toast(t("authDeviceVerifiedToast"));
+        sessionStorage.setItem("baatkiya_admin_session_ok", firebaseUser.uid);
+        onAuthenticated({
+          firebaseUser,
+          adminDoc: { ...adminData, trustedDevices: updatedDevices }
+        });
       };
-      await updateDoc(adminRef, {
-        trustedDevices: updatedDevices,
-        updatedAt: serverTimestamp()
-      });
-      toast("Device verified for 30 days");
-      sessionStorage.setItem("baatkiya_admin_session_ok", firebaseUser.uid);
-      onAuthenticated({
-        firebaseUser,
-        adminDoc: { ...adminData, trustedDevices: updatedDevices }
-      });
     };
+
+    drawOtpView();
   }
 
   return {
@@ -377,6 +379,9 @@ export function renderAuthGate({ onAuthenticated }) {
       } else {
         renderEmailSignIn();
       }
+    },
+    rerender() {
+      if (lastViewFn) lastViewFn();
     }
   };
 }

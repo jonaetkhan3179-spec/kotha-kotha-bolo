@@ -11,19 +11,22 @@
     <!-- Auth / OTP Gate -->
     <section id="auth-gate" class="auth-wrapper hidden">
       <div class="auth-card">
-        <div class="brand-header">
-          <div class="brand-badge" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="44" height="44">
-              <rect width="64" height="64" rx="18" fill="#FF2E93"/>
-              <path d="M18 20c0-3.3 2.7-6 6-6h16c3.3 0 6 2.7 6 6v14c0 3.3-2.7 6-6 6H29l-7 7v-7h2c-3.3 0-6-2.7-6-6V20z" fill="#7C3AED" stroke="#ffffff" stroke-width="2.5"/>
-              <rect x="25" y="23" width="10" height="8" rx="2" fill="#ffffff"/>
-              <polygon points="36,27 42,23 42,31" fill="#ffffff"/>
-            </svg>
+        <div class="brand-header" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:14px">
+            <div class="brand-badge" aria-hidden="true">
+              <svg viewBox="0 0 64 64" width="44" height="44">
+                <rect width="64" height="64" rx="18" fill="#FF2E93"/>
+                <path d="M18 20c0-3.3 2.7-6 6-6h16c3.3 0 6 2.7 6 6v14c0 3.3-2.7 6-6 6H29l-7 7v-7h2c-3.3 0-6-2.7-6-6V20z" fill="#7C3AED" stroke="#ffffff" stroke-width="2.5"/>
+                <rect x="25" y="23" width="10" height="8" rx="2" fill="#ffffff"/>
+                <polygon points="36,27 42,23 42,31" fill="#ffffff"/>
+              </svg>
+            </div>
+            <div>
+              <h1 id="auth-brand-title">BaatKiya - Video Chat</h1>
+              <p id="auth-brand-portal" class="muted">Admin Panel Portal</p>
+            </div>
           </div>
-          <div>
-            <h1>BaatKiya - Video Chat</h1>
-            <p class="muted">Admin Panel Portal</p>
-          </div>
+          <button id="auth-lang-toggle-btn" type="button" class="btn btn-secondary btn-sm lang-toggle-btn">বাংলা</button>
         </div>
 
         <div id="auth-step-container"></div>
@@ -37,7 +40,7 @@
         <div class="sidebar-brand">
           <div class="brand-dot"></div>
           <div>
-            <strong>BaatKiya Admin</strong>
+            <strong id="sidebar-brand-title">BaatKiya Admin</strong>
             <div id="role-pill" class="role-badge">MAIN ADMIN</div>
           </div>
         </div>
@@ -55,6 +58,7 @@
             <h2 id="page-title">Dashboard</h2>
           </div>
           <div class="topbar-right">
+            <button id="lang-toggle-btn" type="button" class="btn btn-secondary btn-sm lang-toggle-btn">বাংলা</button>
             <span id="db-status-chip" class="status-chip">Live Firestore Sync</span>
           </div>
         </header>

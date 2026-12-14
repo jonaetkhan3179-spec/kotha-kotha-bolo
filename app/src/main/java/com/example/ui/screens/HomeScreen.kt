@@ -91,13 +91,13 @@ fun HomeScreen(
                     UserAvatar(
                         avatarUrl = user.avatarUrl,
                         size = 48.dp,
-                        verified = user.verified,
+                        verified = user.effectiveVerified(),
                         online = true
                     )
                     Column {
                         VerifiedNameRow(
                             name = user.displayName,
-                            verified = user.verified,
+                            verified = user.effectiveVerified(),
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
@@ -392,14 +392,14 @@ fun HomeScreen(
                             UserAvatar(
                                 avatarUrl = profile.avatarUrl,
                                 size = 54.dp,
-                                verified = profile.verified,
+                                verified = profile.effectiveVerified(),
                                 online = true,
                                 onClick = { onOpenPublicProfile(profile) }
                             )
                             Column {
                                 VerifiedNameRow(
                                     name = "${profile.displayName}, ${profile.age}",
-                                    verified = profile.verified
+                                    verified = profile.effectiveVerified()
                                 )
                                 Text(
                                     text = "${profile.country} • ${strings.languageDisplayName(profile.ownLanguage)}",

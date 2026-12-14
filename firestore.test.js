@@ -884,3 +884,193 @@ test("Visa & Mastercard payment requests require approval, reject GOOGLE_PLAY, a
   );
 });
 
+test("Fake/Duplicate TrxID block system, usedTrxIds uniqueness, public maintenance status, and Storage URL clearing", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID));
+    await db.collection("admins").doc(MOD_UID).set({
+      userId: MOD_UID,
+      email: "mod@baatkiya.app",
+      role: "MODERATOR",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("admins").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      email: "jonaetkhan3179@gmail.com",
+      role: "MAIN_ADMIN",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const modDb = testEnv.authenticatedContext(MOD_UID).firestore();
+  const mainAdminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+
+  // 1) Public app_config/status is readable before login, while app_config/global requires sign-in
+  await assertSucceeds(
+    mainAdminDb.collection("app_config").doc("status").set({
+      maintenanceMode: true,
+      maintenanceMessage: "Server kaj cholche, 1 ghonta por aso",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("app_config").doc("status").get());
+  await assertFails(unauthDb.collection("app_config").doc("global").get());
+  await assertFails(
+    unauthDb.collection("app_config").doc("status").set({
+      maintenanceMode: false,
+      maintenanceMessage: "hack",
+      updatedAt: now,
+    })
+  );
+
+  // 2) usedTrxIds: Alice creates unique key, duplicate create by Bob fails, normal user cannot list
+  await assertSucceeds(
+    aliceDb.collection("usedTrxIds").doc("BKASH_TRX1234567").set({
+      trxId: "TRX1234567",
+      userId: ALICE_UID,
+      paymentMethod: "BKASH",
+      paymentRequestId: "pay_bk_1",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("usedTrxIds").doc("BKASH_TRX1234567").set({
+      trxId: "TRX1234567",
+      userId: BOB_UID,
+      paymentMethod: "BKASH",
+      paymentRequestId: "pay_bk_2",
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("usedTrxIds").get());
+  await assertSucceeds(mainAdminDb.collection("usedTrxIds").get());
+
+  // 3) Bank payment with screenshotPhotoURL succeeds
+  await assertSucceeds(
+    aliceDb.collection("payment_requests").doc("pay_bank_1").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      kind: "COIN",
+      packageId: "coin_80",
+      packageName: "100 Coins",
+      amountTaka: 80,
+      coinsAdded: 100,
+      validityDays: 7,
+      paymentMethod: "BANK",
+      paymentChannel: "BANK",
+      trxId: "BANKREF998811",
+      senderNumber: "",
+      screenshotPhotoURL: "https://firebasestorage.googleapis.com/v0/b/gen-lang-client-0470171997.firebasestorage.app/o/shot.jpg",
+      discountApplied: false,
+      status: "PENDING",
+      rejectReason: "",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 4) fakeTrxAttempts 3-strike lock: 0 -> 1 -> 2 -> 3 locks account; owner cannot skip lock or self-unban
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 1,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 2,
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+  // 3rd attempt WITHOUT ban fails rules
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 3,
+      banLevel: 0,
+      bannedUntilMs: 0,
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  // 3rd attempt WITH 1-day block succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 3,
+      banLevel: 1,
+      bannedUntilMs: Date.now() + 86400000,
+      warningMessage: "Vua TrxID dewar karone apni 1 diner jonno block",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+  // Owner cannot self-unban or reset fakeTrxAttempts
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 0,
+      banLevel: 0,
+      bannedUntilMs: 0,
+      warningMessage: "",
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+  // Admin/Moderator CAN unban and reset fakeTrxAttempts
+  await assertSucceeds(
+    modDb.collection("users").doc(ALICE_UID).update({
+      fakeTrxAttempts: 0,
+      banLevel: 0,
+      bannedUntilMs: 0,
+      warningMessage: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // 5) Verification Storage URLs + dob + phone create & approve clearing both URLs and Base64
+  await assertSucceeds(
+    aliceDb.collection("verifications").doc("ver_url_1").set({
+      userId: ALICE_UID,
+      userName: "Rahat",
+      profileAvatar: "",
+      age: 22,
+      dob: "2004-05-10",
+      phone: "01711223344",
+      docType: "NID",
+      docFullName: "Rahat Hasan",
+      nidLast4: "5678",
+      documentPhotoURL: "https://firebasestorage.googleapis.com/v0/b/test/o/doc.jpg",
+      selfiePhotoURL: "https://firebasestorage.googleapis.com/v0/b/test/o/selfie.jpg",
+      selfieCaptured: true,
+      status: "PENDING",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    modDb.collection("verifications").doc("ver_url_1").update({
+      status: "APPROVED",
+      reviewedBy: MOD_UID,
+      rejectReason: "",
+      documentPhotoURL: "",
+      selfiePhotoURL: "",
+      docPhotoBase64: "",
+      selfiePhotoBase64: "",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+  await assertSucceeds(
+    modDb.collection("users").doc(ALICE_UID).update({
+      verified: true,
+      isVerified: true,
+      verificationStatus: "APPROVED",
+      verificationRejectReason: "",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+});
+
+

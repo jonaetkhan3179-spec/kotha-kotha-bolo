@@ -160,12 +160,23 @@ class ExampleUnitTest {
         assertEquals("New Update Available", en.updateAvailableTitle)
         assertEquals("Update Now", en.updateNowLabel)
         assertEquals("Later", en.updateLaterLabel)
+        assertTrue(en.openDownloadInBrowserLabel.isNotBlank())
+        assertTrue(bn.openDownloadInBrowserLabel.isNotBlank())
         assertNotEquals(en.updateAvailableTitle, bn.updateAvailableTitle)
         assertNotEquals(en.updateNowLabel, bn.updateNowLabel)
+
+        val defaultCfg = AppConfig()
+        assertEquals(0L, defaultCfg.latestVersionCode)
+        assertEquals("", defaultCfg.latestVersionName)
+        assertEquals("", defaultCfg.apkDownloadUrl)
+        assertEquals("", defaultCfg.updateNotes)
 
         assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0-15", "BaatKiya v1.0.15", 1, "1.0"))
         assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0-15", "BaatKiya v1.0.15", 15, "1.0.15"))
         assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0-16", "BaatKiya v1.0.16", 15, "1.0.15"))
         assertTrue(UpdateVersionComparator.isRemoteNewer("v2.0.0", "BaatKiya v2.0.0", 15, "1.0.15"))
+        assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0.1005", "BaatKiya v1.0.1005", 1001, "1.0.1001", remoteVersionCode = 1005))
+        assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0-4", "BaatKiya v1.0.4", 1001, "1.0.1001"))
+        assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0.1001", "BaatKiya v1.0.1001", 1001, "1.0.1001", remoteVersionCode = 1001))
     }
 }

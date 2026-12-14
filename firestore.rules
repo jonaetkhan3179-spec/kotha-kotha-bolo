@@ -328,13 +328,25 @@ service cloud.firestore {
              (!('cardHolderName' in data) || (data.cardHolderName is string && data.cardHolderName.size() <= 100)) &&
              (!('cardBankName' in data) || (data.cardBankName is string && data.cardBankName.size() <= 100)) &&
              (!('cardSwiftCode' in data) || (data.cardSwiftCode is string && data.cardSwiftCode.size() <= 40)) &&
+             (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 0)) &&
+             (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40)) &&
+             (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500)) &&
+             (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 500)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidAppStatus(data) {
-      return data.keys().hasOnly(['maintenanceMode', 'maintenanceMessage', 'updatedAt']) &&
+      return data.keys().hasOnly([
+               'maintenanceMode', 'maintenanceMessage',
+               'latestVersionCode', 'latestVersionName', 'apkDownloadUrl', 'updateNotes',
+               'updatedAt'
+             ]) &&
              data.maintenanceMode is bool &&
              (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 200)) &&
+             (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 0)) &&
+             (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40)) &&
+             (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500)) &&
+             (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 500)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 

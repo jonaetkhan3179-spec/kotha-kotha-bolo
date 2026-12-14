@@ -293,6 +293,7 @@ interface UiStrings {
     val downloadingUpdateMsg: String
     val allowInstallUnknownAppsMsg: String
     val updateDownloadFailedMsg: String
+    val openDownloadInBrowserLabel: String
     val appLang: AppLang
 
     fun languageDisplayName(code: String): String = when (code) {

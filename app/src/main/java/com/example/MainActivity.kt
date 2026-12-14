@@ -75,18 +75,38 @@ class MainActivity : ComponentActivity() {
             val (maintenanceMode, maintenanceMessage) = maintenanceState
 
             val scope = rememberCoroutineScope()
+            val repo = remember(db) { KothaRepository(db) }
             val credentialManager = remember(this) { CredentialManager.create(this) }
             var checkingAutoSignIn by remember { mutableStateOf(Firebase.auth.currentUser == null) }
             var availableRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+            var dismissedTag by remember { mutableStateOf<String?>(null) }
+            var checkingUpdates by remember { mutableStateOf(false) }
             val activeStrings = remember(currentLang) { stringsFor(currentLang) }
 
             LaunchedEffect(Unit) {
-                runCatching { ApkShareAndUpdateHelper.checkLatestGitHubRelease() }
+                val fsInfo = runCatching {
+                    repo.fetchLatestAppUpdateInfo(includeGlobalFallback = Firebase.auth.currentUser != null)
+                }.getOrNull()
+                runCatching { ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo) }
                     .onSuccess { release ->
-                        if (release != null) {
+                        if (release != null && release.tagName != dismissedTag) {
                             availableRelease = release
                         }
                     }
+            }
+
+            LaunchedEffect(currentUser?.uid) {
+                if (currentUser != null && availableRelease == null) {
+                    val fsInfo = runCatching {
+                        repo.fetchLatestAppUpdateInfo(includeGlobalFallback = true)
+                    }.getOrNull()
+                    runCatching { ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo) }
+                        .onSuccess { release ->
+                            if (release != null && release.tagName != dismissedTag) {
+                                availableRelease = release
+                            }
+                        }
+                }
             }
 
             LaunchedEffect(currentUser, maintenanceMode) {
@@ -129,7 +149,10 @@ class MainActivity : ComponentActivity() {
                         UpdateAvailableDialog(
                             release = release,
                             strings = activeStrings,
-                            onDismiss = { availableRelease = null }
+                            onDismiss = {
+                                dismissedTag = release.tagName
+                                availableRelease = null
+                            }
                         )
                     }
                 }
@@ -169,15 +192,36 @@ class MainActivity : ComponentActivity() {
                         onLanguageChange = { lang ->
                             scope.launch { LanguagePreferences.setLanguage(this@MainActivity, lang) }
                         },
+                        checkingUpdates = checkingUpdates,
                         onCheckUpdates = { onNoUpdate ->
-                            scope.launch {
-                                val found = runCatching {
-                                    ApkShareAndUpdateHelper.checkLatestGitHubRelease()
-                                }.getOrNull()
-                                if (found != null) {
-                                    availableRelease = found
-                                } else {
-                                    onNoUpdate(activeStrings.alreadyLatestVersionMsg)
+                            if (!checkingUpdates) {
+                                checkingUpdates = true
+                                scope.launch {
+                                    val fsInfo = runCatching {
+                                        repo.fetchLatestAppUpdateInfo(includeGlobalFallback = true)
+                                    }.getOrNull()
+                                    val found = runCatching {
+                                        ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo)
+                                    }.getOrNull()
+                                    checkingUpdates = false
+                                    if (found != null) {
+                                        dismissedTag = null
+                                        availableRelease = found
+                                    } else {
+                                        onNoUpdate(activeStrings.alreadyLatestVersionMsg)
+                                    }
+                                }
+                            }
+                        },
+                        onRemoteUpdateFound = { fsInfo ->
+                            if (availableRelease == null) {
+                                scope.launch {
+                                    val release = runCatching {
+                                        ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo)
+                                    }.getOrNull()
+                                    if (release != null && release.tagName != dismissedTag) {
+                                        availableRelease = release
+                                    }
                                 }
                             }
                         }
@@ -188,7 +232,10 @@ class MainActivity : ComponentActivity() {
                         UpdateAvailableDialog(
                             release = release,
                             strings = activeStrings,
-                            onDismiss = { availableRelease = null }
+                            onDismiss = {
+                                dismissedTag = release.tagName
+                                availableRelease = null
+                            }
                         )
                     }
                 }

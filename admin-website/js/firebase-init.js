@@ -25,11 +25,6 @@ import {
   increment,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
-import {
-  getStorage,
-  ref as storageRef,
-  deleteObject
-} from "https://www.gstatic.com/firebasejs/11.1.0/firebase-storage.js";
 
 export const MAIN_ADMIN_EMAIL = "jonaetkhan3179@gmail.com";
 export const FIRESTORE_DATABASE_ID = "ai-studio-android-kothakot-af970815-54ec-4dc3-90e8-273b9aa57afc";
@@ -40,7 +35,6 @@ const firebaseConfig = {
   apiKey: "AIzaSyAnFjpmBHtfc1i5kKa-pEOBirpPdoZhiZg",
   authDomain: "gen-lang-client-0470171997.firebaseapp.com",
   projectId: "gen-lang-client-0470171997",
-  storageBucket: "gen-lang-client-0470171997.firebasestorage.app",
   messagingSenderId: "438473925850",
   appId: "1:438473925850:web:baatkiyaadmin"
 };
@@ -48,7 +42,6 @@ const firebaseConfig = {
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, FIRESTORE_DATABASE_ID);
-export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
@@ -71,9 +64,7 @@ export {
   onSnapshot,
   serverTimestamp,
   increment,
-  writeBatch,
-  storageRef,
-  deleteObject
+  writeBatch
 };
 
 export function escapeHtml(str) {

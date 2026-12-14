@@ -346,6 +346,10 @@
         "cardHolderName": { "type": "string" },
         "cardBankName": { "type": "string" },
         "cardSwiftCode": { "type": "string" },
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "apkDownloadUrl": { "type": "string" },
+        "updateNotes": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["maintenanceMode", "updatedAt"]

@@ -1,7 +1,9 @@
 import {
   db,
   doc,
-  updateDoc,
+  getDoc,
+  collection,
+  writeBatch,
   serverTimestamp,
   escapeHtml,
   fmtTaka,
@@ -15,7 +17,7 @@ import { t } from "../i18n.js";
 let searchQuery = "";
 
 export function renderUsers(container, ctx) {
-  const { data, isMainAdmin } = ctx;
+  const { data } = ctx;
   const users = data.users || [];
 
   const filtered = users.filter((u) => {
@@ -47,40 +49,62 @@ export function renderUsers(container, ctx) {
               <th>${escapeHtml(t("usersCountry"))}</th>
               <th>${escapeHtml(t("commonVerified"))}</th>
               <th>${escapeHtml(t("commonStatus"))}</th>
+              <th>${escapeHtml(t("commonAction"))}</th>
             </tr>
           </thead>
-          <tbody>
-            ${filtered
-              .map((u) => {
-                const isVerified = Boolean(u.verified || u.isVerified);
-                const isBanned = Number(u.banLevel || 0) >= 3 || Number(u.bannedUntilMs || 0) > Date.now();
-                return `
-                  <tr class="clickable-row" data-uid="${escapeHtml(u.userId)}">
-                    <td>
-                      <div style="display:flex;align-items:center;gap:10px">
-                        <img class="avatar-sm" src="${escapeHtml(u.avatarUrl || "")}" onerror="this.style.display='none'" alt="Photo" />
-                        <div>
-                          <strong>${escapeHtml(u.displayName)}</strong>
-                          <div class="muted small">${escapeHtml(u.gender)} • ${escapeHtml(t("verAge"))} ${escapeHtml(u.age)}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td>${escapeHtml(u.phoneNumber || "-")}</td>
-                    <td>${escapeHtml(u.country || "Bangladesh")}</td>
-                    <td>
-                      <span class="pill ${isVerified ? "pill-ok" : "pill-warn"}">
-                        ${isVerified ? `${escapeHtml(t("commonVerified"))} ✓` : escapeHtml(u.verificationStatus || t("commonNotVerified"))}
-                      </span>
-                    </td>
-                    <td>
-                      <span class="pill ${isBanned ? "pill-danger" : "pill-ok"}">
-                        ${escapeHtml(isBanned ? t("commonBanned") : t("commonActive"))}
-                      </span>
-                    </td>
-                  </tr>
-                `;
-              })
-              .join("")}
+          <tbody id="users-table-body">
+            ${
+              filtered.length === 0
+                ? `<tr><td colspan="6" class="muted">${escapeHtml(t("topNone"))}</td></tr>`
+                : filtered
+                    .map((u) => {
+                      const uid = u.userId || u.id || "";
+                      const isVerified = Boolean(u.verified || u.isVerified);
+                      const verStatus = u.verificationStatus || (isVerified ? "APPROVED" : "NONE");
+                      const isBanned = Number(u.banLevel || 0) >= 3 || Number(u.bannedUntilMs || 0) > Date.now();
+                      const verPillClass = isVerified
+                        ? "pill-ok"
+                        : verStatus === "REJECTED"
+                          ? "pill-danger"
+                          : "pill-warn";
+                      const verLabel = isVerified
+                        ? `${t("commonVerified")} ✓`
+                        : verStatus === "NONE"
+                          ? t("commonNotVerified")
+                          : verStatus;
+                      return `
+                        <tr class="clickable-row" data-uid="${escapeHtml(uid)}">
+                          <td>
+                            <div style="display:flex;align-items:center;gap:10px">
+                              <img class="avatar-sm" src="${escapeHtml(u.avatarUrl || "")}" onerror="this.style.display='none'" alt="Photo" />
+                              <div>
+                                <strong>${escapeHtml(u.displayName || "User")}</strong>
+                                <div class="muted small">${escapeHtml(u.gender || "-")} • ${escapeHtml(t("verAge"))} ${escapeHtml(u.age ?? "-")}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>${escapeHtml(u.phoneNumber || "-")}</td>
+                          <td>${escapeHtml(u.country || "Bangladesh")}</td>
+                          <td>
+                            <span class="pill ${verPillClass}">
+                              ${escapeHtml(verLabel)}
+                            </span>
+                          </td>
+                          <td>
+                            <span class="pill ${isBanned ? "pill-danger" : "pill-ok"}">
+                              ${escapeHtml(isBanned ? t("commonBanned") : t("commonActive"))}
+                            </span>
+                          </td>
+                          <td>
+                            <button type="button" class="btn btn-secondary btn-sm view-user-btn" data-uid="${escapeHtml(uid)}">
+                              ${escapeHtml(t("usersViewBtn"))}
+                            </button>
+                          </td>
+                        </tr>
+                      `;
+                    })
+                    .join("")
+            }
           </tbody>
         </table>
       </div>
@@ -98,21 +122,45 @@ export function renderUsers(container, ctx) {
     }
   };
 
-  container.querySelectorAll("[data-uid]").forEach((row) => {
-    row.onclick = () => {
-      const u = users.find((x) => x.userId === row.dataset.uid);
-      if (u) showUserDetailModal(u, data, isMainAdmin);
+  const openByUid = (uid) => {
+    if (!uid) return;
+    const u = users.find((x) => (x.userId || x.id) === uid);
+    if (u) showUserDetailModal(u, ctx);
+  };
+
+  const tbody = document.getElementById("users-table-body");
+  if (tbody) {
+    tbody.onclick = (e) => {
+      const btn = e.target.closest?.(".view-user-btn");
+      if (btn) {
+        openByUid(btn.dataset.uid);
+        return;
+      }
+      const row = e.target.closest?.("tr[data-uid]");
+      if (row) {
+        openByUid(row.dataset.uid);
+      }
     };
-  });
+  }
 }
 
-function showUserDetailModal(user, data, isMainAdmin) {
-  const uid = user.userId;
-  const userTxs = (data.transactions || []).filter((t) => t.userId === uid);
+function showUserDetailModal(user, ctx) {
+  const { data, isMainAdmin, firebaseUser } = ctx;
+  const uid = user.userId || user.id;
+  const userTxs = (data.transactions || []).filter((tx) => tx.userId === uid);
   const giftsSent = (data.giftTransactions || []).filter((g) => g.senderId === uid);
   const giftsRecv = (data.giftTransactions || []).filter((g) => g.receiverId === uid);
   const userWithdraws = (data.withdraws || []).filter((w) => w.userId === uid);
+  const userVers = (data.verifications || [])
+    .filter((v) => v.userId === uid)
+    .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  const pendingVers = userVers.filter((v) => v.status === "PENDING");
+  const latestVer = pendingVers[0] || userVers[0] || null;
+
   const isVerified = Boolean(user.verified || user.isVerified);
+  const verStatus = user.verificationStatus || (isVerified ? "APPROVED" : "NONE");
+  const docSrc = latestVer ? (latestVer.docPhotoBase64 || latestVer.documentPhotoURL || "") : "";
+  const selfieSrc = latestVer ? (latestVer.selfiePhotoBase64 || latestVer.selfiePhotoURL || "") : "";
 
   const coinsBoughtCount = userTxs
     .filter((tx) => tx.kind === "COIN")
@@ -121,15 +169,16 @@ function showUserDetailModal(user, data, isMainAdmin) {
   openModal(
     `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
-        <h3 style="margin:0">${escapeHtml(t("usersFullHistory", { name: user.displayName }))}</h3>
+        <h3 style="margin:0">${escapeHtml(t("usersFullHistory", { name: user.displayName || "User" }))}</h3>
         <button id="close-user-modal" class="btn btn-secondary btn-sm">${escapeHtml(t("commonClose"))}</button>
       </div>
 
       <div class="grid-2" style="margin-bottom:14px">
         <div class="panel" style="margin:0">
           <div><strong>${escapeHtml(t("verPhone"))}:</strong> ${escapeHtml(user.phoneNumber || "-")}</div>
-          <div><strong>${escapeHtml(t("usersCountry"))}:</strong> ${escapeHtml(user.country)}</div>
-          <div><strong>${escapeHtml(t("commonVerified"))}:</strong> ${isVerified ? `${escapeHtml(t("commonYes"))} ✓` : escapeHtml(t("commonNo"))}</div>
+          <div><strong>Email:</strong> ${escapeHtml(user.email || "-")}</div>
+          <div><strong>${escapeHtml(t("usersCountry"))}:</strong> ${escapeHtml(user.country || "Bangladesh")}</div>
+          <div><strong>${escapeHtml(t("commonVerified"))}:</strong> ${isVerified ? `${escapeHtml(t("commonYes"))} ✓` : escapeHtml(verStatus)}</div>
           <div><strong>${escapeHtml(t("usersTalkTime"))}:</strong> ${escapeHtml(user.totalTalkMinutes || 0)} mins</div>
           <div><strong>${escapeHtml(t("usersFakeTrxCount"))}:</strong> ${escapeHtml(user.fakeTrxAttempts || 0)} / 3</div>
         </div>
@@ -138,6 +187,56 @@ function showUserDetailModal(user, data, isMainAdmin) {
           <div><strong>${escapeHtml(t("usersCoinsBought"))}:</strong> ${isMainAdmin ? escapeHtml(coinsBoughtCount) : escapeHtml(t("mainAdminOnly"))}</div>
           <div><strong>${escapeHtml(t("usersGiftsSentRecv"))}:</strong> ${isMainAdmin ? `${giftsSent.length} / ${giftsRecv.length}` : `${user.totalGiftsReceived || 0}`}</div>
           <div><strong>${escapeHtml(t("usersWithdrawWallet"))}:</strong> ${fmtTaka(user.withdrawBalanceTaka || 0)} (${fmtTaka(user.lockedWithdrawBalanceTaka || 0)})</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <strong>${escapeHtml(t("usersVerifyReviewTitle"))}</strong>
+          <span class="pill ${isVerified ? "pill-ok" : verStatus === "REJECTED" ? "pill-danger" : "pill-warn"}">
+            ${escapeHtml(isVerified ? `${t("commonVerified")} ✓` : verStatus)}
+          </span>
+        </div>
+        ${
+          latestVer
+            ? `
+              <div class="muted small" style="margin-bottom:8px">
+                ${escapeHtml(t("verDocType"))}: <strong>${escapeHtml(latestVer.docType || "-")}</strong> •
+                ${escapeHtml(t("verFullNameDoc"))}: <strong>${escapeHtml(latestVer.docFullName || "-")}</strong> •
+                ${escapeHtml(t("verLast4"))}: <strong>${escapeHtml(latestVer.nidLast4 || "-")}</strong> •
+                ${escapeHtml(t("verDob"))}: <strong>${escapeHtml(latestVer.dob || user.dateOfBirth || "-")}</strong> •
+                ${escapeHtml(t("verAge"))}: <strong>${escapeHtml(latestVer.age ?? user.age ?? "-")}</strong>
+              </div>
+              <div class="verify-photos" oncontextmenu="return false">
+                <div class="protected-photo-box">
+                  <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verDocPhotoTitle"))}</div>
+                  <div class="protected-overlay" oncontextmenu="return false"></div>
+                  ${
+                    docSrc
+                      ? `<img class="protected-photo" src="${escapeHtml(docSrc)}" draggable="false" alt="Document Photo" />`
+                      : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoDocPhoto"))}</div>`
+                  }
+                </div>
+                <div class="protected-photo-box">
+                  <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verSelfiePhotoTitle"))}</div>
+                  <div class="protected-overlay" oncontextmenu="return false"></div>
+                  ${
+                    selfieSrc
+                      ? `<img class="protected-photo" src="${escapeHtml(selfieSrc)}" draggable="false" alt="Live Selfie" />`
+                      : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoSelfiePhoto"))}</div>`
+                  }
+                </div>
+              </div>
+              ${latestVer.aiAssessment ? `<div class="alert alert-info" style="margin-bottom:10px">${escapeHtml(latestVer.aiAssessment)}</div>` : ""}
+            `
+            : `<p class="muted small">${escapeHtml(t("usersNoVerDocNote"))}</p>`
+        }
+        <div class="grid-2" style="margin-top:10px">
+          <input id="modal-ver-reject-reason" type="text" placeholder="${escapeHtml(t("verRejectPlaceholder"))}" />
+          <div class="btn-row">
+            <button id="modal-ver-approve-btn" class="btn btn-success btn-sm">${escapeHtml(t("verApproveBtn"))}</button>
+            <button id="modal-ver-reject-btn" class="btn btn-danger btn-sm">${escapeHtml(t("verRejectBtn"))}</button>
+          </div>
         </div>
       </div>
 
@@ -188,6 +287,84 @@ function showUserDetailModal(user, data, isMainAdmin) {
     `,
     (root) => {
       root.querySelector("#close-user-modal").onclick = closeModal;
+
+      const handleModalVerification = async (nextStatus) => {
+        const reasonInput = root.querySelector("#modal-ver-reject-reason");
+        const reason = reasonInput.value.trim();
+        if (nextStatus === "REJECTED" && !reason) {
+          toast(t("verNeedReason"));
+          reasonInput.focus();
+          return;
+        }
+        const approveBtn = root.querySelector("#modal-ver-approve-btn");
+        const rejectBtn = root.querySelector("#modal-ver-reject-btn");
+        approveBtn.disabled = true;
+        rejectBtn.disabled = true;
+        try {
+          const pubRef = doc(db, "public_profiles", uid);
+          const pubSnap = await getDoc(pubRef);
+          const batch = writeBatch(db);
+          const isApproved = nextStatus === "APPROVED";
+
+          const targets = pendingVers.length > 0 ? pendingVers : (latestVer ? [latestVer] : []);
+          targets.forEach((verDoc) => {
+            batch.update(doc(db, "verifications", verDoc.id), {
+              status: nextStatus,
+              rejectReason: isApproved ? "" : reason,
+              docPhotoBase64: "",
+              selfiePhotoBase64: "",
+              documentPhotoURL: "",
+              selfiePhotoURL: "",
+              reviewedBy: firebaseUser.uid,
+              updatedAt: serverTimestamp()
+            });
+          });
+
+          batch.update(doc(db, "users", uid), {
+            verified: isApproved,
+            isVerified: isApproved,
+            verificationStatus: nextStatus,
+            verificationRejectReason: isApproved ? "" : reason,
+            updatedAt: serverTimestamp()
+          });
+
+          if (pubSnap.exists()) {
+            batch.update(pubRef, {
+              verified: isApproved,
+              isVerified: isApproved,
+              updatedAt: serverTimestamp()
+            });
+          }
+
+          batch.set(doc(collection(db, "notifications")), {
+            userId: uid,
+            type: isApproved ? "VERIFICATION_APPROVED" : "VERIFICATION_REJECTED",
+            title: isApproved ? "Verification Approved" : "Verification Rejected",
+            message: isApproved
+              ? "Your verification is approved"
+              : `Your verification was rejected. Reason: ${reason}`,
+            reason: isApproved ? "" : reason,
+            read: false,
+            createdAt: serverTimestamp()
+          });
+
+          await batch.commit();
+          toast(
+            isApproved
+              ? t("verApprovedToast", { name: user.displayName || uid })
+              : t("verRejectedToast", { name: user.displayName || uid })
+          );
+          closeModal();
+        } catch (err) {
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+          toast(`${t("commonError")}: ${err.message}`);
+        }
+      };
+
+      root.querySelector("#modal-ver-approve-btn").onclick = () => handleModalVerification("APPROVED");
+      root.querySelector("#modal-ver-reject-btn").onclick = () => handleModalVerification("REJECTED");
+
       root.querySelectorAll(".mod-ban-btn").forEach((btn) => {
         btn.onclick = async () => {
           const mode = btn.dataset.mode;
@@ -203,7 +380,14 @@ function showUserDetailModal(user, data, isMainAdmin) {
             updates = { banLevel: 0, bannedUntilMs: 0, fakeTrxAttempts: 0, warningMessage: "" };
           }
           try {
-            await updateDoc(doc(db, "users", uid), { ...updates, updatedAt: serverTimestamp() });
+            const pubRef = doc(db, "public_profiles", uid);
+            const pubSnap = await getDoc(pubRef);
+            const batch = writeBatch(db);
+            batch.update(doc(db, "users", uid), { ...updates, updatedAt: serverTimestamp() });
+            if (pubSnap.exists() && mode !== "UNBAN") {
+              batch.update(pubRef, { online: false, freeNow: false, updatedAt: serverTimestamp() });
+            }
+            await batch.commit();
             toast(t("usersBanUpdated", { mode }));
             closeModal();
           } catch (err) {

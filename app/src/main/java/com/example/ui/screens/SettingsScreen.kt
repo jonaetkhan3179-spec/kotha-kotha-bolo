@@ -92,6 +92,7 @@ fun SettingsScreen(
     ) -> Unit,
     onOpenEditProfile: () -> Unit,
     onOpenBlockList: () -> Unit,
+    checkingUpdates: Boolean = false,
     onCheckUpdates: () -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     onLogout: () -> Unit
@@ -338,10 +339,18 @@ fun SettingsScreen(
                     ListItem(
                         leadingContent = { Icon(Icons.Filled.SystemUpdate, contentDescription = null) },
                         headlineContent = { Text(strings.checkUpdatesLabel) },
-                        supportingContent = { Text("v${BuildConfig.VERSION_NAME}") },
+                        supportingContent = {
+                            Text(
+                                if (checkingUpdates) "v${BuildConfig.VERSION_NAME} • ${strings.checkingUpdatesMsg}"
+                                else "v${BuildConfig.VERSION_NAME}"
+                            )
+                        },
+                        trailingContent = if (checkingUpdates) {
+                            { CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = KothaPink) }
+                        } else null,
                         modifier = Modifier
                             .testTag("settings_check_updates_btn")
-                            .clickable(onClick = onCheckUpdates)
+                            .clickable(enabled = !checkingUpdates, onClick = onCheckUpdates)
                     )
                     ListItem(
                         leadingContent = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null) },

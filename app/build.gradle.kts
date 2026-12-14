@@ -18,10 +18,10 @@ android {
     targetSdk = 36
     val appVersionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toIntOrNull()
       ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
-      ?: 1
+      ?: 1001
     val appVersionName = (project.findProperty("APP_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() }
       ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
-      ?: "1.0"
+      ?: "1.0.1001"
     versionCode = appVersionCode
     versionName = appVersionName
 
@@ -127,7 +127,7 @@ dependencies {
   // implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
-  implementation(libs.firebase.storage)
+  // implementation(libs.firebase.storage) // Disabled: Spark free plan (images stored compressed in Firestore)
   implementation(libs.firebase.auth)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)

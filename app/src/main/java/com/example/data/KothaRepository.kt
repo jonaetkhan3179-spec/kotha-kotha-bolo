@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
 import com.example.R
+import com.example.core.FirestoreAppUpdateInfo
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
 import com.example.model.AppConfig
@@ -28,9 +29,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
-import com.google.firebase.storage.FirebaseStorage
-import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -116,6 +115,46 @@ class KothaRepository(private val db: FirebaseFirestore) {
                 mode to msg
             }
             .catch { emit(false to "") }
+
+    suspend fun fetchLatestAppUpdateInfo(
+        includeGlobalFallback: Boolean = auth.currentUser != null
+    ): FirestoreAppUpdateInfo? {
+        suspend fun readDoc(docId: String): DocumentSnapshot? {
+            val ref = db.collection("app_config").document(docId)
+            return runCatching { ref.get(Source.SERVER).await() }.getOrNull()
+                ?: runCatching { ref.get().await() }.getOrNull()
+        }
+
+        val statusSnap = readDoc("status")
+        val statusCode = (statusSnap?.getLong("latestVersionCode") ?: 0L).toInt()
+        val statusName = statusSnap?.getString("latestVersionName").orEmpty().trim()
+        val statusUrl = statusSnap?.getString("apkDownloadUrl").orEmpty().trim()
+        val statusNotes = statusSnap?.getString("updateNotes").orEmpty().trim()
+
+        if (statusCode > 0 || statusName.isNotBlank() || statusUrl.isNotBlank()) {
+            return FirestoreAppUpdateInfo(
+                latestVersionCode = statusCode,
+                latestVersionName = statusName,
+                apkDownloadUrl = statusUrl,
+                updateNotes = statusNotes
+            )
+        }
+
+        if (!includeGlobalFallback) return null
+        val globalSnap = readDoc("global") ?: return null
+        val globalCode = (globalSnap.getLong("latestVersionCode") ?: 0L).toInt()
+        val globalName = globalSnap.getString("latestVersionName").orEmpty().trim()
+        val globalUrl = globalSnap.getString("apkDownloadUrl").orEmpty().trim()
+        val globalNotes = globalSnap.getString("updateNotes").orEmpty().trim()
+        if (globalCode <= 0 && globalName.isBlank() && globalUrl.isBlank()) return null
+
+        return FirestoreAppUpdateInfo(
+            latestVersionCode = globalCode,
+            latestVersionName = globalName,
+            apkDownloadUrl = globalUrl,
+            updateNotes = globalNotes
+        )
+    }
 
     suspend fun setOnlinePresence(uid: String, online: Boolean) {
         if (auth.currentUser?.uid != uid) return
@@ -741,18 +780,10 @@ class KothaRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         val reqRef = db.collection("payment_requests").document()
         return try {
-            val screenshotUrl = tryUploadBitmapJpeg(
-                path = "payment_screenshots/$uid/${reqRef.id}.jpg",
-                bitmap = screenshotBitmap,
-                maxDim = 1080,
-                quality = 82
-            )
-            val screenshotBase64 = if (screenshotUrl.isBlank()) {
-                withContext(Dispatchers.Default) {
-                    encodeBitmapToDataUrl(screenshotBitmap, initialMaxDim = 800, maxChars = 320_000)
-                }
-            } else ""
-            require(screenshotUrl.isNotBlank() || screenshotBase64.isNotBlank()) {
+            val screenshotBase64 = withContext(Dispatchers.Default) {
+                encodeBitmapToDataUrl(screenshotBitmap, initialMaxDim = 1080, maxChars = 350_000)
+            }
+            require(screenshotBase64.isNotBlank()) {
                 "Payment screenshot could not be processed. Please re-select the image."
             }
             val trxRef = db.collection("usedTrxIds").document(trxKey)
@@ -786,7 +817,7 @@ class KothaRepository(private val db: FirebaseFirestore) {
                         "paymentChannel" to paymentChannel,
                         "trxId" to trxId.trim().take(80),
                         "senderNumber" to senderNumber.trim().take(40),
-                        "screenshotPhotoURL" to screenshotUrl,
+                        "screenshotPhotoURL" to "",
                         "screenshotPhotoBase64" to screenshotBase64,
                         "discountApplied" to discountApplied,
                         "status" to "PENDING",
@@ -1103,34 +1134,16 @@ class KothaRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
-            val documentPhotoUrl = tryUploadBitmapJpeg(
-                path = "verification/$uid/document.jpg",
-                bitmap = docBitmap,
-                maxDim = 1200,
-                quality = 82
-            )
-            val selfiePhotoUrl = if (documentPhotoUrl.isNotBlank()) {
-                tryUploadBitmapJpeg(
-                    path = "verification/$uid/selfie.jpg",
-                    bitmap = selfieBitmap,
-                    maxDim = 960,
-                    quality = 82
-                )
-            } else ""
-            val docPhotoBase64 = if (documentPhotoUrl.isBlank()) {
-                withContext(Dispatchers.Default) {
-                    encodeBitmapToDataUrl(docBitmap, initialMaxDim = 760, maxChars = 250_000)
-                }
-            } else ""
-            val selfiePhotoBase64 = if (selfiePhotoUrl.isBlank()) {
-                withContext(Dispatchers.Default) {
-                    encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 720, maxChars = 250_000)
-                }
-            } else ""
-            require(documentPhotoUrl.isNotBlank() || docPhotoBase64.isNotBlank()) {
+            val docPhotoBase64 = withContext(Dispatchers.Default) {
+                encodeBitmapToDataUrl(docBitmap, initialMaxDim = 960, maxChars = 280_000)
+            }
+            val selfiePhotoBase64 = withContext(Dispatchers.Default) {
+                encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 840, maxChars = 280_000)
+            }
+            require(docPhotoBase64.isNotBlank()) {
                 "Document photo could not be processed. Please re-select the photo."
             }
-            require(selfiePhotoUrl.isNotBlank() || selfiePhotoBase64.isNotBlank()) {
+            require(selfiePhotoBase64.isNotBlank()) {
                 "Live selfie photo could not be processed. Please retake the selfie."
             }
             val verRef = db.collection("verifications").document()
@@ -1150,8 +1163,8 @@ class KothaRepository(private val db: FirebaseFirestore) {
                         "docFullName" to docFullName.trim().take(80),
                         "nidLast4" to nidLast4.trim().take(4),
                         "docSummary" to "$docType • ${docFullName.trim()} • ****${nidLast4.trim()}".take(500),
-                        "documentPhotoURL" to documentPhotoUrl,
-                        "selfiePhotoURL" to selfiePhotoUrl,
+                        "documentPhotoURL" to "",
+                        "selfiePhotoURL" to "",
                         "docPhotoBase64" to docPhotoBase64,
                         "selfiePhotoBase64" to selfiePhotoBase64,
                         "selfieCaptured" to true,
@@ -1231,43 +1244,6 @@ class KothaRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    private suspend fun tryUploadBitmapJpeg(
-        path: String,
-        bitmap: Bitmap,
-        maxDim: Int,
-        quality: Int
-    ): String {
-        return try {
-            withTimeoutOrNull(3_500L) {
-                val storageInstance = FirebaseStorage.getInstance().apply {
-                    maxUploadRetryTimeMillis = 2_500L
-                    maxOperationRetryTimeMillis = 2_500L
-                }
-                val bytes = withContext(Dispatchers.Default) {
-                    val scaled = scaleBitmapDown(bitmap, maxDim)
-                    try {
-                        val baos = ByteArrayOutputStream()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-                        baos.toByteArray()
-                    } finally {
-                        if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
-                    }
-                }
-                if (bytes.isEmpty()) return@withTimeoutOrNull ""
-                val ref = storageInstance.reference.child(path)
-                val metadata = StorageMetadata.Builder()
-                    .setContentType("image/jpeg")
-                    .build()
-                ref.putBytes(bytes, metadata).await()
-                ref.downloadUrl.await().toString()
-            }.orEmpty()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
     private fun scaleBitmapDown(bitmap: Bitmap, maxDim: Int): Bitmap {
         val w = bitmap.width
         val h = bitmap.height
@@ -1283,11 +1259,11 @@ class KothaRepository(private val db: FirebaseFirestore) {
 
     private fun encodeBitmapToDataUrl(
         bitmap: Bitmap,
-        initialMaxDim: Int = 720,
-        maxChars: Int = 250_000
+        initialMaxDim: Int = 960,
+        maxChars: Int = 280_000
     ): String {
-        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(360), 360)
-        val qualityCandidates = listOf(74, 58, 44, 32, 24)
+        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(420), 420)
+        val qualityCandidates = listOf(82, 70, 56, 42, 30, 22)
         var lastEncoded = ""
         for (dim in dimCandidates) {
             val scaled = scaleBitmapDown(bitmap, dim)

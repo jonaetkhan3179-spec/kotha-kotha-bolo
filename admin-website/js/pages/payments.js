@@ -8,6 +8,8 @@ import {
   escapeHtml,
   fmtTaka,
   fmtDate,
+  openModal,
+  closeModal,
   toast
 } from "../firebase-init.js";
 import { t } from "../i18n.js";
@@ -47,7 +49,7 @@ export function renderPayments(container, ctx, filterKind = "COIN") {
           ? `<p class="muted">${escapeHtml(t("payNoPending"))}</p>`
           : pending
               .map((r) => {
-                const shotSrc = r.screenshotPhotoURL || r.screenshotPhotoBase64 || "";
+                const shotSrc = r.screenshotPhotoBase64 || r.screenshotPhotoURL || "";
                 return `
                   <div class="panel" style="margin-top:12px" data-pay-id="${escapeHtml(r.id)}">
                     <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -118,6 +120,23 @@ export function renderPayments(container, ctx, filterKind = "COIN") {
       </div>
     </div>
   `;
+
+  container.querySelectorAll(".payment-screenshot-img").forEach((img) => {
+    img.onclick = () => {
+      openModal(
+        `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <h3 style="margin:0">${escapeHtml(t("payScreenshotTitle"))}</h3>
+            <button id="close-shot-modal" class="btn btn-secondary btn-sm">${escapeHtml(t("commonClose"))}</button>
+          </div>
+          <img src="${escapeHtml(img.src)}" style="width:100%;max-height:78vh;object-fit:contain;border-radius:12px;background:#140f1f" alt="Payment Screenshot Full" />
+        `,
+        (root) => {
+          root.querySelector("#close-shot-modal").onclick = closeModal;
+        }
+      );
+    };
+  });
 
   container.querySelectorAll(".pay-approve-btn").forEach((btn) => {
     btn.onclick = async () => {

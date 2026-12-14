@@ -194,6 +194,9 @@ const STRINGS = {
     usersWithdrawHistory: "Withdraw History ({count})",
     usersNoWithdraws: "No withdrawals yet.",
     usersBanUpdated: "Updated user status: {mode}",
+    usersViewBtn: "Details",
+    usersVerifyReviewTitle: "Identity Verification & Photo Review",
+    usersNoVerDocNote: "No verification submission found yet (you can still Approve or Reject status directly).",
 
     // Reports
     repHeading: "Safety Reports ({count} Open)",
@@ -304,6 +307,17 @@ const STRINGS = {
     appStatusTurnOff: "Turn APP OFF (Maintenance)",
     appStatusOnToast: "App turned ON (Live)",
     appStatusOffToast: "App turned OFF (Maintenance Mode active)",
+    appUpdateHeading: "In-App Update / APK Version Control",
+    appUpdateDesc: "Publish latest APK version to Firestore so the app detects updates on launch and updates in-place without uninstalling.",
+    appUpdateCodeLabel: "Latest Version Code (integer, e.g. 1006)",
+    appUpdateNameLabel: "Latest Version Name (e.g. 1.0.1006)",
+    appUpdateUrlLabel: "Direct APK Download URL (https://...)",
+    appUpdateNotesLabel: "Update Notes (Optional)",
+    appUpdateFetchGhBtn: "Fetch Latest from GitHub Release",
+    appUpdatePublishBtn: "Publish Update to App",
+    appUpdateFetchedToast: "Loaded GitHub Release v{ver}",
+    appUpdatePublishedToast: "Published update v{ver} to Firestore!",
+    appUpdateInvalid: "Enter a valid Version Code, Version Name, and https:// APK URL.",
 
     // Admin Settings
     admSecHeading: "Admin OTP Phone & Security",
@@ -502,6 +516,9 @@ const STRINGS = {
     usersWithdrawHistory: "উইথড্র ইতিহাস ({count})",
     usersNoWithdraws: "এখনও কোনো উইথড্র নেই।",
     usersBanUpdated: "ইউজারের অবস্থা আপডেট হয়েছে: {mode}",
+    usersViewBtn: "বিস্তারিত",
+    usersVerifyReviewTitle: "পরিচয়পত্র যাচাই ও ছবি পর্যালোচনা",
+    usersNoVerDocNote: "এখনও কোনো ভেরিফিকেশন ফর্ম জমা পাওয়া যায়নি (তবে আপনি সরাসরি Approve বা Reject করতে পারবেন)।",
 
     // Reports
     repHeading: "নিরাপত্তা রিপোর্ট ({count} টি খোলা)",
@@ -612,6 +629,17 @@ const STRINGS = {
     appStatusTurnOff: "অ্যাপ বন্ধ করুন (মেইনটেন্যান্স)",
     appStatusOnToast: "অ্যাপ চালু করা হয়েছে",
     appStatusOffToast: "অ্যাপ বন্ধ করা হয়েছে (মেইনটেন্যান্স চালু)",
+    appUpdateHeading: "অ্যাপ আপডেট / নতুন APK ভার্সন প্রকাশ",
+    appUpdateDesc: "এখান থেকে নতুন ভার্সন Firestore-এ প্রকাশ করলে ইউজাররা অ্যাপ ওপেন করলেই আনইনস্টল ছাড়াই সরাসরি আপডেট করতে পারবে।",
+    appUpdateCodeLabel: "সর্বশেষ Version Code (সংখ্যা, যেমন 1006)",
+    appUpdateNameLabel: "সর্বশেষ Version Name (যেমন 1.0.1006)",
+    appUpdateUrlLabel: "সরাসরি APK ডাউনলোড লিংক (https://...)",
+    appUpdateNotesLabel: "আপডেট নোট (ঐচ্ছিক)",
+    appUpdateFetchGhBtn: "GitHub Release থেকে আনুন",
+    appUpdatePublishBtn: "অ্যাপে আপডেট প্রকাশ করুন",
+    appUpdateFetchedToast: "GitHub Release v{ver} লোড হয়েছে",
+    appUpdatePublishedToast: "নতুন আপডেট v{ver} Firestore-এ সেভ হয়েছে!",
+    appUpdateInvalid: "সঠিক Version Code, Version Name এবং https:// APK লিংক দিন।",
 
     // Admin Settings
     admSecHeading: "অ্যাডমিন OTP ফোন ও নিরাপত্তা",

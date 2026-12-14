@@ -1,35 +1,15 @@
 import {
   db,
-  storage,
   doc,
   getDoc,
   collection,
   writeBatch,
   serverTimestamp,
-  storageRef,
-  deleteObject,
   escapeHtml,
   fmtDate,
   toast
 } from "../firebase-init.js";
 import { t } from "../i18n.js";
-
-async function cleanupVerificationStorage(userId) {
-  if (!userId) return;
-  const paths = [
-    `verification/${userId}/document.jpg`,
-    `verification/${userId}/selfie.jpg`
-  ];
-  await Promise.all(
-    paths.map(async (path) => {
-      try {
-        await deleteObject(storageRef(storage, path));
-      } catch (_) {
-        // Ignore if file already absent or legacy base64-only submission
-      }
-    })
-  );
-}
 
 export function renderVerifications(container, ctx) {
   const { data, firebaseUser } = ctx;
@@ -53,8 +33,8 @@ export function renderVerifications(container, ctx) {
                 const nameMatches =
                   (req.docFullName || "").trim().toLowerCase() === (req.userName || "").trim().toLowerCase();
                 const ageOk = Number(req.age || 0) >= 18;
-                const docSrc = req.documentPhotoURL || req.docPhotoBase64 || "";
-                const selfieSrc = req.selfiePhotoURL || req.selfiePhotoBase64 || "";
+                const docSrc = req.docPhotoBase64 || req.documentPhotoURL || "";
+                const selfieSrc = req.selfiePhotoBase64 || req.selfiePhotoURL || "";
                 return `
                   <div class="panel" style="margin-top:12px" data-ver-id="${escapeHtml(req.id)}">
                     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
@@ -140,6 +120,61 @@ export function renderVerifications(container, ctx) {
     </div>
   `;
 
+  async function applyVerificationDecision(req, nextStatus, reason) {
+    const pubRef = doc(db, "public_profiles", req.userId);
+    const pubSnap = await getDoc(pubRef);
+    const batch = writeBatch(db);
+
+    const sameUserPending = pending.filter((p) => p.userId === req.userId);
+    const targets = sameUserPending.some((p) => p.id === req.id)
+      ? sameUserPending
+      : [req, ...sameUserPending];
+
+    targets.forEach((verDoc) => {
+      batch.update(doc(db, "verifications", verDoc.id), {
+        status: nextStatus,
+        rejectReason: nextStatus === "REJECTED" ? reason : "",
+        docPhotoBase64: "",
+        selfiePhotoBase64: "",
+        documentPhotoURL: "",
+        selfiePhotoURL: "",
+        reviewedBy: firebaseUser.uid,
+        updatedAt: serverTimestamp()
+      });
+    });
+
+    const isApproved = nextStatus === "APPROVED";
+    batch.update(doc(db, "users", req.userId), {
+      verified: isApproved,
+      isVerified: isApproved,
+      verificationStatus: nextStatus,
+      verificationRejectReason: isApproved ? "" : reason,
+      updatedAt: serverTimestamp()
+    });
+
+    if (pubSnap.exists()) {
+      batch.update(pubRef, {
+        verified: isApproved,
+        isVerified: isApproved,
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    batch.set(doc(collection(db, "notifications")), {
+      userId: req.userId,
+      type: isApproved ? "VERIFICATION_APPROVED" : "VERIFICATION_REJECTED",
+      title: isApproved ? "Verification Approved" : "Verification Rejected",
+      message: isApproved
+        ? "Your verification is approved"
+        : `Your verification was rejected. Reason: ${reason}`,
+      reason: isApproved ? "" : reason,
+      read: false,
+      createdAt: serverTimestamp()
+    });
+
+    await batch.commit();
+  }
+
   container.querySelectorAll(".approve-ver-btn").forEach((btn) => {
     btn.onclick = async () => {
       const card = btn.closest("[data-ver-id]");
@@ -149,45 +184,7 @@ export function renderVerifications(container, ctx) {
       const rejectBtn = card.querySelector(".reject-ver-btn");
       if (rejectBtn) rejectBtn.disabled = true;
       try {
-        const pubRef = doc(db, "public_profiles", req.userId);
-        const pubSnap = await getDoc(pubRef);
-
-        const batch = writeBatch(db);
-        batch.update(doc(db, "verifications", req.id), {
-          status: "APPROVED",
-          rejectReason: "",
-          docPhotoBase64: "",
-          selfiePhotoBase64: "",
-          documentPhotoURL: "",
-          selfiePhotoURL: "",
-          reviewedBy: firebaseUser.uid,
-          updatedAt: serverTimestamp()
-        });
-        batch.update(doc(db, "users", req.userId), {
-          verified: true,
-          isVerified: true,
-          verificationStatus: "APPROVED",
-          verificationRejectReason: "",
-          updatedAt: serverTimestamp()
-        });
-        if (pubSnap.exists()) {
-          batch.update(pubRef, {
-            verified: true,
-            isVerified: true,
-            updatedAt: serverTimestamp()
-          });
-        }
-        batch.set(doc(collection(db, "notifications")), {
-          userId: req.userId,
-          type: "VERIFICATION_APPROVED",
-          title: "Verification Approved",
-          message: "Your verification is approved",
-          reason: "",
-          read: false,
-          createdAt: serverTimestamp()
-        });
-        await batch.commit();
-        await cleanupVerificationStorage(req.userId);
+        await applyVerificationDecision(req, "APPROVED", "");
         toast(t("verApprovedToast", { name: req.userName || req.docFullName }));
       } catch (err) {
         btn.disabled = false;
@@ -213,45 +210,7 @@ export function renderVerifications(container, ctx) {
       const approveBtn = card.querySelector(".approve-ver-btn");
       if (approveBtn) approveBtn.disabled = true;
       try {
-        const pubRef = doc(db, "public_profiles", req.userId);
-        const pubSnap = await getDoc(pubRef);
-
-        const batch = writeBatch(db);
-        batch.update(doc(db, "verifications", req.id), {
-          status: "REJECTED",
-          rejectReason: reason,
-          docPhotoBase64: "",
-          selfiePhotoBase64: "",
-          documentPhotoURL: "",
-          selfiePhotoURL: "",
-          reviewedBy: firebaseUser.uid,
-          updatedAt: serverTimestamp()
-        });
-        batch.update(doc(db, "users", req.userId), {
-          verified: false,
-          isVerified: false,
-          verificationStatus: "REJECTED",
-          verificationRejectReason: reason,
-          updatedAt: serverTimestamp()
-        });
-        if (pubSnap.exists()) {
-          batch.update(pubRef, {
-            verified: false,
-            isVerified: false,
-            updatedAt: serverTimestamp()
-          });
-        }
-        batch.set(doc(collection(db, "notifications")), {
-          userId: req.userId,
-          type: "VERIFICATION_REJECTED",
-          title: "Verification Rejected",
-          message: `Your verification was rejected. Reason: ${reason}`,
-          reason,
-          read: false,
-          createdAt: serverTimestamp()
-        });
-        await batch.commit();
-        await cleanupVerificationStorage(req.userId);
+        await applyVerificationDecision(req, "REJECTED", reason);
         reasonInput.value = "";
         toast(t("verRejectedToast", { name: req.userName || req.docFullName }));
       } catch (err) {

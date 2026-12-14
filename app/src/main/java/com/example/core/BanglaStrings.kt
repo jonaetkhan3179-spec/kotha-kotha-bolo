@@ -299,5 +299,6 @@ internal object BanglaUiStrings : UiStrings {
     override val downloadingUpdateMsg = "নতুন APK ডাউনলোড হচ্ছে..."
     override val allowInstallUnknownAppsMsg = "আপডেট ইনস্টল করতে BaatKiya-এর জন্য \"অজানা অ্যাপ ইনস্টল\" অনুমতি দিন।"
     override val updateDownloadFailedMsg = "আপডেট APK ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।"
+    override val openDownloadInBrowserLabel = "ব্রাউজার থেকে ডাউনলোড করুন"
     override val appLang = AppLang.BN
 }

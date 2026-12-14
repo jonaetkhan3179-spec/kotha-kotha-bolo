@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -97,6 +100,13 @@ fun UpdateAvailableDialog(
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (release.releaseNotes.isNotBlank() && !isDownloading) {
+                    Text(
+                        text = release.releaseNotes.trim().take(280),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (isDownloading) {
                     Text(
                         text = buildString {
@@ -134,6 +144,20 @@ fun UpdateAvailableDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                    OutlinedButton(
+                        onClick = {
+                            val fallbackUrl = release.downloadUrl.ifBlank { release.htmlUrl }
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(strings.openDownloadInBrowserLabel)
+                    }
                 }
             }
         },

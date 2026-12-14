@@ -54,8 +54,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.core.AppLang
+import com.example.core.FirestoreAppUpdateInfo
 import com.example.core.LanguagePreferences
+import com.example.core.UpdateVersionComparator
 import com.example.core.signOut
 import com.example.core.stringsFor
 import com.example.model.Friendship
@@ -88,7 +91,9 @@ fun MainAppContent(
     viewModel: KothaViewModel,
     currentLang: AppLang,
     onLanguageChange: (AppLang) -> Unit,
-    onCheckUpdates: (showNoUpdateMessage: (String) -> Unit) -> Unit = {}
+    checkingUpdates: Boolean = false,
+    onCheckUpdates: (showNoUpdateMessage: (String) -> Unit) -> Unit = {},
+    onRemoteUpdateFound: (FirestoreAppUpdateInfo) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,6 +131,26 @@ fun MainAppContent(
         if (currentUser != null) {
             LanguagePreferences.initializeFromCloudIfUnset(context, currentUser.appLanguage)
             viewModel.onUserLoaded(currentUser, strings)
+        }
+    }
+
+    LaunchedEffect(appConfig.latestVersionCode, appConfig.latestVersionName, appConfig.apkDownloadUrl) {
+        val hasNewer = UpdateVersionComparator.isRemoteNewer(
+            remoteTag = appConfig.latestVersionName,
+            remoteName = appConfig.latestVersionName,
+            localVersionCode = BuildConfig.VERSION_CODE,
+            localVersionName = BuildConfig.VERSION_NAME,
+            remoteVersionCode = appConfig.latestVersionCode.toInt()
+        )
+        if (hasNewer) {
+            onRemoteUpdateFound(
+                FirestoreAppUpdateInfo(
+                    latestVersionCode = appConfig.latestVersionCode.toInt(),
+                    latestVersionName = appConfig.latestVersionName,
+                    apkDownloadUrl = appConfig.apkDownloadUrl,
+                    updateNotes = appConfig.updateNotes
+                )
+            )
         }
     }
 
@@ -700,8 +725,8 @@ fun MainAppContent(
                                                                     },
                                                                     onOpenEditProfile = { subScreen = SubScreen.EditProfile },
                                                                     onOpenBlockList = { subScreen = SubScreen.BlockList },
+                                                                    checkingUpdates = checkingUpdates,
                                                                     onCheckUpdates = {
-                                                                        viewModel.showMessage(strings.checkingUpdatesMsg)
                                                                         onCheckUpdates { noUpdateMsg ->
                                                                             viewModel.showMessage(noUpdateMsg)
                                                                         }

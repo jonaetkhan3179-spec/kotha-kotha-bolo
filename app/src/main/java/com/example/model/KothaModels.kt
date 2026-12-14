@@ -404,6 +404,10 @@ data class AppConfig(
     val cardHolderName: String = "",
     val cardBankName: String = "",
     val cardSwiftCode: String = "",
+    val latestVersionCode: Long = 0L,
+    val latestVersionName: String = "",
+    val apkDownloadUrl: String = "",
+    val updateNotes: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun feePercentFor(method: WithdrawMethod): Double = when (method) {

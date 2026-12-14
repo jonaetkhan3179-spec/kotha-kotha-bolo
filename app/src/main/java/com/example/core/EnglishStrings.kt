@@ -288,7 +288,7 @@ internal object EnglishUiStrings : UiStrings {
     override val streakBonusFormat: (Long) -> String = { coins -> "Streak Bonus! +$coins Coins added!" }
     override val actionFailedMsg = "Request failed. Please try again."
     override val checkUpdatesLabel = "Check for Updates"
-    override val checkingUpdatesMsg = "Checking GitHub Releases..."
+    override val checkingUpdatesMsg = "Checking for updates..."
     override val alreadyLatestVersionMsg = "You already have the latest version"
     override val updateAvailableTitle = "New Update Available"
     override val updateAvailableBodyFormat: (String, String) -> String = { latestVer, currentVer ->
@@ -299,5 +299,6 @@ internal object EnglishUiStrings : UiStrings {
     override val downloadingUpdateMsg = "Downloading update APK..."
     override val allowInstallUnknownAppsMsg = "Please allow \"Install unknown apps\" for BaatKiya so the update can install."
     override val updateDownloadFailedMsg = "Could not download the update APK. Please try again."
+    override val openDownloadInBrowserLabel = "Download in Browser"
     override val appLang = AppLang.EN
 }

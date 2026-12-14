@@ -40,16 +40,15 @@ jobs:
             echo "KEYSTORE_SOURCE=GitHub Secret DEBUG_KEYSTORE_BASE64" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "KEYSTORE_SOURCE=debug.keystore.base64" >> "$GITHUB_ENV"
-          fi
-          if [ ! -s debug.keystore ]; then
-            rm -f debug.keystore
+            echo "KEYSTORE_SOURCE=debug.keystore.base64 (Consistent Key)" >> "$GITHUB_ENV"
+          else
             keytool -genkeypair -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "KEYSTORE_SOURCE=Generated Fallback Keystore (add SHA-1 to Firebase Console)" >> "$GITHUB_ENV"
+            echo "KEYSTORE_SOURCE=Generated Fallback Keystore" >> "$GITHUB_ENV"
           fi
+          test -s debug.keystore || { echo "ERROR: debug.keystore is empty!"; exit 1; }
           SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
           SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
           echo "APK_SHA1=$SHA1" >> "$GITHUB_ENV"
@@ -84,14 +83,22 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      - name: Compute monotonic app version
+        run: |
+          VER_CODE=$((1000 + ${{ github.run_number }}))
+          VER_NAME="1.0.${VER_CODE}"
+          echo "VER_CODE=$VER_CODE" >> "$GITHUB_ENV"
+          echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
+          echo "Building versionCode=$VER_CODE versionName=$VER_NAME"
+
       - name: Build Debug APK
         run: |
           ADMIN_URL="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/admin-website/"
           ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain --stacktrace \
             -PADMIN_PANEL_URL="$ADMIN_URL" \
             -PGITHUB_REPO="${{ github.repository }}" \
-            -PAPP_VERSION_CODE="${{ github.run_number }}" \
-            -PAPP_VERSION_NAME="1.0.${{ github.run_number }}" \
+            -PAPP_VERSION_CODE="${{ env.VER_CODE }}" \
+            -PAPP_VERSION_NAME="${{ env.VER_NAME }}" \
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.configuration-cache=false
 
@@ -105,14 +112,15 @@ jobs:
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0-${{ github.run_number }}
-          name: BaatKiya - Video Chat v1.0.${{ github.run_number }}
+          tag_name: v${{ env.VER_NAME }}
+          name: BaatKiya - Video Chat v${{ env.VER_NAME }} (Build ${{ env.VER_CODE }})
           make_latest: true
           files: BaatKiya-Video-Chat.apk
           body: |
             Direct Android APK for **BaatKiya - Video Chat** (18+).
-            Tap **BaatKiya-Video-Chat.apk** below to download and install on your Android phone.
+            Tap **BaatKiya-Video-Chat.apk** below to download and install in-place without uninstalling your old app.
 
+            **Version:** `v${{ env.VER_NAME }}` (`versionCode=${{ env.VER_CODE }}`)
             **Admin Website URL:** `https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/admin-website/`
 
             **Build Signing & Config Info:**

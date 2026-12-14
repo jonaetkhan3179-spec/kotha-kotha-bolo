@@ -916,6 +916,10 @@ test("Fake/Duplicate TrxID block system, usedTrxIds uniqueness, public maintenan
     mainAdminDb.collection("app_config").doc("status").set({
       maintenanceMode: true,
       maintenanceMessage: "Server kaj cholche, 1 ghonta por aso",
+      latestVersionCode: 1006,
+      latestVersionName: "1.0.1006",
+      apkDownloadUrl: "https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/latest/download/BaatKiya-Video-Chat.apk",
+      updateNotes: "Verification & update fix",
       updatedAt: now,
     })
   );

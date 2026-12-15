@@ -106,54 +106,102 @@ class KothaRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    fun observePublicMaintenanceStatus(): Flow<Pair<Boolean, String>> =
+    data class PublicAppStatus(
+        val maintenanceMode: Boolean = false,
+        val maintenanceMessage: String = "",
+        val updateInfo: FirestoreAppUpdateInfo? = null
+    )
+
+    fun observePublicAppStatus(): Flow<PublicAppStatus> =
         db.collection("app_config").document("status")
             .snapshots()
             .map { snap ->
                 val mode = snap.getBoolean("maintenanceMode") ?: false
                 val msg = snap.getString("maintenanceMessage").orEmpty().trim()
-                mode to msg
+                val updateInfo = extractUpdateInfo(snap)
+                PublicAppStatus(
+                    maintenanceMode = mode,
+                    maintenanceMessage = msg,
+                    updateInfo = updateInfo
+                )
             }
-            .catch { emit(false to "") }
+            .catch { emit(PublicAppStatus()) }
+
+    fun observePublicMaintenanceStatus(): Flow<Pair<Boolean, String>> =
+        observePublicAppStatus().map { it.maintenanceMode to it.maintenanceMessage }
+
+    private fun extractUpdateInfo(snap: DocumentSnapshot?): FirestoreAppUpdateInfo? {
+        if (snap == null || !snap.exists()) return null
+        val code = (snap.getLong("latestVersionCode") ?: 0L).toInt()
+        val name = snap.getString("latestVersionName").orEmpty().trim()
+        val apkUrl = snap.getString("apkUrl").orEmpty().trim()
+        val apkDownloadUrl = snap.getString("apkDownloadUrl").orEmpty().trim()
+        val forceUpdate = snap.getBoolean("forceUpdate") ?: false
+        val updateMessage = snap.getString("updateMessage").orEmpty().trim()
+        val updateNotes = snap.getString("updateNotes").orEmpty().trim()
+        if (code <= 0 && name.isBlank() && apkUrl.isBlank() && apkDownloadUrl.isBlank()) return null
+        return FirestoreAppUpdateInfo(
+            latestVersionCode = code,
+            latestVersionName = name,
+            apkUrl = apkUrl,
+            apkDownloadUrl = apkDownloadUrl,
+            forceUpdate = forceUpdate,
+            updateMessage = updateMessage,
+            updateNotes = updateNotes
+        )
+    }
 
     suspend fun fetchLatestAppUpdateInfo(
         includeGlobalFallback: Boolean = auth.currentUser != null
     ): FirestoreAppUpdateInfo? {
-        suspend fun readDoc(docId: String): DocumentSnapshot? {
+        suspend fun readServerDoc(docId: String): DocumentSnapshot? {
             val ref = db.collection("app_config").document(docId)
             return runCatching { ref.get(Source.SERVER).await() }.getOrNull()
-                ?: runCatching { ref.get().await() }.getOrNull()
         }
 
-        val statusSnap = readDoc("status")
-        val statusCode = (statusSnap?.getLong("latestVersionCode") ?: 0L).toInt()
-        val statusName = statusSnap?.getString("latestVersionName").orEmpty().trim()
-        val statusUrl = statusSnap?.getString("apkDownloadUrl").orEmpty().trim()
-        val statusNotes = statusSnap?.getString("updateNotes").orEmpty().trim()
+        val statusInfo = extractUpdateInfo(readServerDoc("status"))
+        if (!includeGlobalFallback) return statusInfo
 
-        if (statusCode > 0 || statusName.isNotBlank() || statusUrl.isNotBlank()) {
-            return FirestoreAppUpdateInfo(
-                latestVersionCode = statusCode,
-                latestVersionName = statusName,
-                apkDownloadUrl = statusUrl,
-                updateNotes = statusNotes
+        val globalInfo = extractUpdateInfo(readServerDoc("global"))
+        return when {
+            statusInfo == null -> globalInfo
+            globalInfo == null -> statusInfo
+            globalInfo.latestVersionCode > statusInfo.latestVersionCode -> globalInfo
+            statusInfo.latestVersionCode > globalInfo.latestVersionCode -> statusInfo
+            else -> statusInfo.copy(
+                apkUrl = statusInfo.apkUrl.ifBlank { globalInfo.apkUrl },
+                apkDownloadUrl = statusInfo.apkDownloadUrl.ifBlank { globalInfo.apkDownloadUrl },
+                forceUpdate = statusInfo.forceUpdate || globalInfo.forceUpdate,
+                updateMessage = statusInfo.updateMessage.ifBlank { globalInfo.updateMessage },
+                updateNotes = statusInfo.updateNotes.ifBlank { globalInfo.updateNotes }
             )
         }
+    }
 
-        if (!includeGlobalFallback) return null
-        val globalSnap = readDoc("global") ?: return null
-        val globalCode = (globalSnap.getLong("latestVersionCode") ?: 0L).toInt()
-        val globalName = globalSnap.getString("latestVersionName").orEmpty().trim()
-        val globalUrl = globalSnap.getString("apkDownloadUrl").orEmpty().trim()
-        val globalNotes = globalSnap.getString("updateNotes").orEmpty().trim()
-        if (globalCode <= 0 && globalName.isBlank() && globalUrl.isBlank()) return null
-
-        return FirestoreAppUpdateInfo(
-            latestVersionCode = globalCode,
-            latestVersionName = globalName,
-            apkDownloadUrl = globalUrl,
-            updateNotes = globalNotes
-        )
+    suspend fun syncLatestReleaseToFirestore(
+        versionCode: Int,
+        versionName: String,
+        apkUrl: String,
+        updateMessage: String = "New update available"
+    ) {
+        if (auth.currentUser == null || versionCode <= 0 || apkUrl.isBlank()) return
+        val cleanName = versionName.removePrefix("v").removePrefix("V").ifBlank { "1.0.$versionCode" }
+        runCatching {
+            val batch = db.batch()
+            val payload = mapOf(
+                "latestVersionCode" to versionCode,
+                "latestVersionName" to cleanName,
+                "apkUrl" to apkUrl,
+                "apkDownloadUrl" to apkUrl,
+                "forceUpdate" to false,
+                "updateMessage" to updateMessage,
+                "updateNotes" to "$updateMessage (v$cleanName)",
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            batch.set(db.collection("app_config").document("global"), payload, SetOptions.merge())
+            batch.set(db.collection("app_config").document("status"), payload, SetOptions.merge())
+            batch.commit().await()
+        }
     }
 
     suspend fun setOnlinePresence(uid: String, online: Boolean) {
@@ -1135,10 +1183,10 @@ class KothaRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         return try {
             val nidImage = withContext(Dispatchers.Default) {
-                encodeBitmapToDataUrl(docBitmap, initialMaxDim = 800, maxChars = 200_000)
+                encodeBitmapToDataUrl(docBitmap, initialMaxDim = 1280, maxChars = 200_000)
             }
             val selfieImage = withContext(Dispatchers.Default) {
-                encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 720, maxChars = 200_000)
+                encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 960, maxChars = 200_000)
             }
             require(nidImage.isNotBlank()) {
                 "Document photo could not be processed. Please re-select the photo."
@@ -1261,11 +1309,11 @@ class KothaRepository(private val db: FirebaseFirestore) {
 
     private fun encodeBitmapToDataUrl(
         bitmap: Bitmap,
-        initialMaxDim: Int = 800,
+        initialMaxDim: Int = 1280,
         maxChars: Int = 200_000
     ): String {
-        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(420), 400, 300, 220)
-        val qualityCandidates = listOf(80, 68, 54, 40, 28, 18)
+        val dimCandidates = listOf(initialMaxDim, 960, 720, 500, 340, 240).distinct()
+        val qualityCandidates = listOf(84, 72, 58, 44, 30, 18)
         var lastEncoded = ""
         for (dim in dimCandidates) {
             val scaled = scaleBitmapDown(bitmap, dim)

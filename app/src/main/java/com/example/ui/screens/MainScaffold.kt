@@ -134,7 +134,15 @@ fun MainAppContent(
         }
     }
 
-    LaunchedEffect(appConfig.latestVersionCode, appConfig.latestVersionName, appConfig.apkDownloadUrl) {
+    LaunchedEffect(
+        appConfig.latestVersionCode,
+        appConfig.latestVersionName,
+        appConfig.apkUrl,
+        appConfig.apkDownloadUrl,
+        appConfig.forceUpdate,
+        appConfig.updateMessage,
+        appConfig.updateNotes
+    ) {
         val hasNewer = UpdateVersionComparator.isRemoteNewer(
             remoteTag = appConfig.latestVersionName,
             remoteName = appConfig.latestVersionName,
@@ -147,7 +155,10 @@ fun MainAppContent(
                 FirestoreAppUpdateInfo(
                     latestVersionCode = appConfig.latestVersionCode.toInt(),
                     latestVersionName = appConfig.latestVersionName,
+                    apkUrl = appConfig.apkUrl,
                     apkDownloadUrl = appConfig.apkDownloadUrl,
+                    forceUpdate = appConfig.forceUpdate,
+                    updateMessage = appConfig.updateMessage,
                     updateNotes = appConfig.updateNotes
                 )
             )

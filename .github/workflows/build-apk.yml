@@ -84,11 +84,50 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Compute monotonic app version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VER_CODE=$((1000 + ${{ github.run_number }}))
+          VER_CODE="$(node -e '
+            const https = require("https");
+            const runCode = 1000 + Number(process.env.GITHUB_RUN_NUMBER || 0);
+            const repo = process.env.GITHUB_REPOSITORY;
+            const token = process.env.GH_TOKEN || "";
+            const req = https.get(
+              `https://api.github.com/repos/${repo}/releases?per_page=15`,
+              {
+                headers: {
+                  "User-Agent": "BaatKiya-CI",
+                  "Accept": "application/vnd.github+json",
+                  ...(token ? { Authorization: `Bearer ${token}` } : {})
+                }
+              },
+              (res) => {
+                let raw = "";
+                res.on("data", (c) => raw += c);
+                res.on("end", () => {
+                  let maxRel = 1011;
+                  try {
+                    const arr = JSON.parse(raw);
+                    if (Array.isArray(arr)) {
+                      for (const rel of arr) {
+                        const tag = String(rel.tag_name || rel.name || "");
+                        const nums = (tag.match(/\d+/g) || []).map((n) => parseInt(n, 10));
+                        const code = nums.length >= 3 ? nums[2] : (nums.length === 1 ? nums[0] : 0);
+                        if (Number.isFinite(code) && code > maxRel) maxRel = code;
+                      }
+                    }
+                  } catch (_) {}
+                  process.stdout.write(String(Math.max(runCode, maxRel + 1, 1012)));
+                });
+              }
+            );
+            req.on("error", () => process.stdout.write(String(Math.max(runCode, 1012))));
+          ')"
           VER_NAME="1.0.${VER_CODE}"
+          APK_RELEASE_URL="https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/BaatKiya-Video-Chat.apk"
           echo "VER_CODE=$VER_CODE" >> "$GITHUB_ENV"
           echo "VER_NAME=$VER_NAME" >> "$GITHUB_ENV"
+          echo "APK_RELEASE_URL=$APK_RELEASE_URL" >> "$GITHUB_ENV"
           echo "Building versionCode=$VER_CODE versionName=$VER_NAME"
 
       - name: Build Debug APK
@@ -128,6 +167,90 @@ jobs:
             - APK SHA-1: `${{ env.APK_SHA1 }}`
             - APK SHA-256: `${{ env.APK_SHA256 }}`
             - `google-services.json`: `${{ env.GS_STATUS }}`
+
+      - name: Auto Sync Latest Version to Firestore
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT secret not set; skipping direct CI Firestore write (App & Admin Panel auto-sync from GitHub Release)."
+            exit 0
+          fi
+          node -e '
+            const crypto = require("crypto");
+            async function main() {
+              let rawSa = process.env.FIREBASE_SERVICE_ACCOUNT.trim();
+              if (!rawSa.startsWith("{")) {
+                rawSa = Buffer.from(rawSa, "base64").toString("utf8");
+              }
+              const sa = JSON.parse(rawSa);
+              const projectId = sa.project_id || "gen-lang-client-0470171997";
+              const dbId = "ai-studio-android-kothakot-af970815-54ec-4dc3-90e8-273b9aa57afc";
+              const nowSec = Math.floor(Date.now() / 1000);
+              const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+              const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({
+                iss: sa.client_email,
+                scope: "https://www.googleapis.com/auth/datastore",
+                aud: "https://oauth2.googleapis.com/token",
+                iat: nowSec,
+                exp: nowSec + 3600
+              })}`;
+              const sig = crypto.createSign("RSA-SHA256").update(unsigned).sign(sa.private_key, "base64url");
+              const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded" },
+                body: new URLSearchParams({
+                  grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                  assertion: `${unsigned}.${sig}`
+                })
+              });
+              const tokenJson = await tokenRes.json();
+              if (!tokenRes.ok || !tokenJson.access_token) {
+                throw new Error("Failed to get Google OAuth token: " + JSON.stringify(tokenJson));
+              }
+              const verCode = parseInt(process.env.VER_CODE, 10);
+              const verName = process.env.VER_NAME;
+              const apkUrl = process.env.APK_RELEASE_URL;
+              const body = JSON.stringify({
+                fields: {
+                  latestVersionCode: { integerValue: String(verCode) },
+                  latestVersionName: { stringValue: verName },
+                  apkUrl: { stringValue: apkUrl },
+                  apkDownloadUrl: { stringValue: apkUrl },
+                  forceUpdate: { booleanValue: false },
+                  updateMessage: { stringValue: "New update available" },
+                  updateNotes: { stringValue: `New update available (v${verName})` },
+                  updatedAt: { timestampValue: new Date().toISOString() }
+                }
+              });
+              const mask = [
+                "latestVersionCode",
+                "latestVersionName",
+                "apkUrl",
+                "apkDownloadUrl",
+                "forceUpdate",
+                "updateMessage",
+                "updateNotes",
+                "updatedAt"
+              ].map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join("&");
+
+              for (const docId of ["status", "global"]) {
+                const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/app_config/${docId}?${mask}`;
+                const resp = await fetch(url, {
+                  method: "PATCH",
+                  headers: {
+                    Authorization: `Bearer ${tokenJson.access_token}`,
+                    "Content-Type": "application/json"
+                  },
+                  body
+                });
+                const txt = await resp.text();
+                if (!resp.ok) throw new Error(`Firestore PATCH ${docId} failed (${resp.status}): ${txt}`);
+                console.log(`Synced app_config/${docId} -> v${verName} (${verCode})`);
+              }
+            }
+            main().catch((err) => { console.error(err); process.exit(1); });
+          '
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

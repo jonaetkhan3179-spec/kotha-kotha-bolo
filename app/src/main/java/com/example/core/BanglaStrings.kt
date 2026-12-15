@@ -291,14 +291,20 @@ internal object BanglaUiStrings : UiStrings {
     override val checkingUpdatesMsg = "নতুন ভার্সন খোঁজা হচ্ছে..."
     override val alreadyLatestVersionMsg = "আপনি সর্বশেষ ভার্সন ব্যবহার করছেন"
     override val updateAvailableTitle = "নতুন আপডেট পাওয়া গেছে"
+    override val updateFullscreenHeadlineFormat: (String) -> String = { ver ->
+        val clean = ver.trim().let { if (it.startsWith("v", ignoreCase = true)) it else "v$it" }
+        "নতুন আপডেট এসেছে $clean"
+    }
+    override val defaultUpdateMessage = "নতুন আপডেট পাওয়া গেছে"
+    override val forceUpdateRequiredMsg = "এই আপডেটটি বাধ্যতামূলক। অ্যাপ ব্যবহার করতে এখনই আপডেট করুন।"
     override val updateAvailableBodyFormat: (String, String) -> String = { latestVer, currentVer ->
         "নতুন ভার্সন ($latestVer) প্রস্তুত। বর্তমান ভার্সন v$currentVer। আপনার লগইন ও পুরনো কোনো ডাটা ডিলিট হবে না।"
     }
-    override val updateNowLabel = "এখনই আপডেট করুন"
-    override val updateLaterLabel = "পরে"
+    override val updateNowLabel = "Update Now"
+    override val updateLaterLabel = "Later"
     override val downloadingUpdateMsg = "নতুন APK ডাউনলোড হচ্ছে..."
     override val allowInstallUnknownAppsMsg = "আপডেট ইনস্টল করতে BaatKiya-এর জন্য \"অজানা অ্যাপ ইনস্টল\" অনুমতি দিন।"
     override val updateDownloadFailedMsg = "আপডেট APK ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।"
-    override val openDownloadInBrowserLabel = "ব্রাউজার থেকে ডাউনলোড করুন"
+    override val openDownloadInBrowserLabel = "ব্রাউজার / লিংক থেকে আপডেট করুন"
     override val appLang = AppLang.BN
 }

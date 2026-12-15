@@ -5,12 +5,15 @@ import {
   collection,
   doc,
   setDoc,
+  writeBatch,
   serverTimestamp,
-  onSnapshot
+  onSnapshot,
+  toast
 } from "./firebase-init.js";
 import { t, getLang, setLang } from "./i18n.js";
 import { renderAuthGate, logoutAdminSession, isDeviceTrusted, getOrCreateDeviceId } from "./auth-otp.js";
 import { getAccessiblePages, resolvePageTitle } from "./router.js";
+import { parseGitHubReleasePayload } from "./pages/app-updates.js";
 
 const authGateEl = document.getElementById("auth-gate");
 const adminShellEl = document.getElementById("admin-shell");
@@ -59,6 +62,7 @@ const state = {
 
 let unsubscribers = [];
 let mainAdminListenersAttached = false;
+let releaseAutoSyncedThisSession = false;
 
 function clearListeners() {
   unsubscribers.forEach((u) => {
@@ -174,7 +178,11 @@ function preserveDraftsAndFocus(container, renderFn) {
     if (payId && el.value) savedDrafts.push({ type: "pay", key: payId, value: el.value });
   });
   container.querySelectorAll("input[id], textarea[id], select[id]").forEach((el) => {
-    if (el.value !== el.defaultValue || el === activeEl) {
+    if (el.type === "checkbox") {
+      if (el.checked !== el.defaultChecked || el === activeEl) {
+        savedDrafts.push({ type: "checkbox", key: el.id, checked: el.checked });
+      }
+    } else if (el.value !== el.defaultValue || el === activeEl) {
       savedDrafts.push({ type: "id", key: el.id, value: el.value });
     }
   });
@@ -187,6 +195,10 @@ function preserveDraftsAndFocus(container, renderFn) {
       target = container.querySelector(`[data-ver-id="${d.key}"] .reject-reason-input`);
     } else if (d.type === "pay") {
       target = container.querySelector(`[data-pay-id="${d.key}"] .pay-reject-reason`);
+    } else if (d.type === "checkbox") {
+      target = container.querySelector(`#${CSS.escape(d.key)}`);
+      if (target && target.type === "checkbox") target.checked = d.checked;
+      return;
     } else if (d.type === "id") {
       target = container.querySelector(`#${CSS.escape(d.key)}`);
     }
@@ -296,6 +308,42 @@ function startLiveFirestoreSync() {
               },
               { merge: true }
             ).catch(() => {});
+          }
+          if (state.isMainAdmin && !releaseAutoSyncedThisSession) {
+            releaseAutoSyncedThisSession = true;
+            fetch(`https://api.github.com/repos/jonaetkhan3179-spec/kotha-kotha-bolo/releases/latest?t=${Date.now()}`, {
+              headers: { Accept: "application/vnd.github+json" },
+              cache: "no-store"
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then(async (rel) => {
+                if (!rel) return;
+                const parsed = parseGitHubReleasePayload(rel);
+                const curCode = Number(state.data.appConfig.latestVersionCode || 0);
+                if (parsed.versionCode > curCode) {
+                  const batch = writeBatch(db);
+                  const payload = {
+                    maintenanceMode: Boolean(state.data.appConfig.maintenanceMode),
+                    latestVersionCode: parsed.versionCode,
+                    latestVersionName: parsed.versionName,
+                    apkUrl: parsed.apkUrl,
+                    apkDownloadUrl: parsed.apkUrl,
+                    forceUpdate: false,
+                    updateMessage: "New update available",
+                    updateNotes: `New update available (v${parsed.versionName})`,
+                    updatedAt: serverTimestamp()
+                  };
+                  batch.set(doc(db, "app_config", "global"), payload, { merge: true });
+                  batch.set(
+                    doc(db, "app_config", "status"),
+                    { ...payload, maintenanceMessage: state.data.appConfig.maintenanceMessage || "" },
+                    { merge: true }
+                  );
+                  await batch.commit();
+                  toast(t("appUpdatePublishedToast", { ver: parsed.versionName }));
+                }
+              })
+              .catch(() => {});
           }
           renderCurrentPage();
         }

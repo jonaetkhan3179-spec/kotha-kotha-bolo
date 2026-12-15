@@ -4,6 +4,7 @@ import com.example.core.AboutMeValidationError
 import com.example.core.ApkShareAndUpdateHelper
 import com.example.core.AppLang
 import com.example.core.ContentValidator
+import com.example.core.FirestoreAppUpdateInfo
 import com.example.core.UpdateVersionComparator
 import com.example.core.stringsFor
 import com.example.model.AppConfig
@@ -11,9 +12,11 @@ import com.example.model.KothaConstants
 import com.example.model.PaymentMethod
 import com.example.model.UserPrivate
 import com.example.model.WithdrawMethod
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,25 +166,80 @@ class ExampleUnitTest {
         val en = stringsFor(AppLang.EN)
         val bn = stringsFor(AppLang.BN)
         assertEquals("New Update Available", en.updateAvailableTitle)
+        assertEquals("You are on latest version", en.alreadyLatestVersionMsg)
+        assertEquals("আপডেট চেক করুন", bn.checkUpdatesLabel)
+        assertEquals("নতুন আপডেট এসেছে v1.0.1012", bn.updateFullscreenHeadlineFormat("1.0.1012"))
+        assertEquals("New Update Available v1.0.1012", en.updateFullscreenHeadlineFormat("v1.0.1012"))
         assertEquals("Update Now", en.updateNowLabel)
         assertEquals("Later", en.updateLaterLabel)
+        assertEquals("Update Now", bn.updateNowLabel)
+        assertEquals("Later", bn.updateLaterLabel)
         assertTrue(en.openDownloadInBrowserLabel.isNotBlank())
         assertTrue(bn.openDownloadInBrowserLabel.isNotBlank())
         assertNotEquals(en.updateAvailableTitle, bn.updateAvailableTitle)
-        assertNotEquals(en.updateNowLabel, bn.updateNowLabel)
 
         val defaultCfg = AppConfig()
         assertEquals(0L, defaultCfg.latestVersionCode)
         assertEquals("", defaultCfg.latestVersionName)
         assertEquals("", defaultCfg.apkDownloadUrl)
+        assertEquals("", defaultCfg.apkUrl)
+        assertFalse(defaultCfg.forceUpdate)
+        assertEquals("", defaultCfg.updateMessage)
         assertEquals("", defaultCfg.updateNotes)
 
         assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0-15", "BaatKiya v1.0.15", 1, "1.0"))
         assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0-15", "BaatKiya v1.0.15", 15, "1.0.15"))
         assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0-16", "BaatKiya v1.0.16", 15, "1.0.15"))
         assertTrue(UpdateVersionComparator.isRemoteNewer("v2.0.0", "BaatKiya v2.0.0", 15, "1.0.15"))
-        assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0.1005", "BaatKiya v1.0.1005", 1001, "1.0.1001", remoteVersionCode = 1005))
+        assertTrue(UpdateVersionComparator.isRemoteNewer("v1.0.1012", "BaatKiya v1.0.1012", 1011, "1.0.1011", remoteVersionCode = 1012))
         assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0-4", "BaatKiya v1.0.4", 1001, "1.0.1001"))
-        assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0.1001", "BaatKiya v1.0.1001", 1001, "1.0.1001", remoteVersionCode = 1001))
+        assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0.1012", "BaatKiya v1.0.1012", 1012, "1.0.1012", remoteVersionCode = 1012))
+        assertFalse(UpdateVersionComparator.isRemoteNewer("v1.0.1011", "BaatKiya v1.0.1011", 1012, "1.0.1012", remoteVersionCode = 1011))
+
+        assertTrue(ApkShareAndUpdateHelper.isPlayStoreOrExternalPageUrl("https://play.google.com/store/apps/details?id=com.aistudio.kothabolo.vkmrqp"))
+        assertFalse(ApkShareAndUpdateHelper.isPlayStoreOrExternalPageUrl("https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/download/v1.0.1012/BaatKiya-Video-Chat.apk"))
+    }
+
+    @Test
+    fun checkForAppUpdate_triggersOn1011To1012_andSkipsOnSameVersion() = runBlocking {
+        val remote1012 = FirestoreAppUpdateInfo(
+            latestVersionCode = 1012,
+            latestVersionName = "1.0.1012",
+            apkUrl = "https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/download/v1.0.1012/BaatKiya-Video-Chat.apk",
+            forceUpdate = false,
+            updateMessage = "New update available"
+        )
+
+        // Installed 1011 -> Firestore 1012 MUST trigger popup
+        val updateFor1011 = ApkShareAndUpdateHelper.checkForAppUpdate(
+            firestoreInfo = remote1012,
+            localVersionCode = 1011,
+            localVersionName = "1.0.1011",
+            checkGitHubFallback = false
+        )
+        assertNotNull(updateFor1011)
+        assertEquals("v1.0.1012", updateFor1011!!.tagName)
+        assertEquals(1012, updateFor1011.versionCode)
+        assertEquals("New update available", updateFor1011.releaseNotes)
+        assertFalse(updateFor1011.forceUpdate)
+
+        // Force update flag propagation
+        val forcedUpdate = ApkShareAndUpdateHelper.checkForAppUpdate(
+            firestoreInfo = remote1012.copy(forceUpdate = true),
+            localVersionCode = 1011,
+            localVersionName = "1.0.1011",
+            checkGitHubFallback = false
+        )
+        assertNotNull(forcedUpdate)
+        assertTrue(forcedUpdate!!.forceUpdate)
+
+        // Installed 1012 -> Same Firestore 1012 MUST NOT trigger popup
+        val updateFor1012 = ApkShareAndUpdateHelper.checkForAppUpdate(
+            firestoreInfo = remote1012,
+            localVersionCode = 1012,
+            localVersionName = "1.0.1012",
+            checkGitHubFallback = false
+        )
+        assertNull(updateFor1012)
     }
 }

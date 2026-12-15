@@ -10,12 +10,22 @@ import {
   toast
 } from "../firebase-init.js";
 import { t } from "../i18n.js";
+import { openImageLightbox } from "../lightbox.js";
 
 // Survives live Firestore snapshot re-renders while an Approve/Reject request is committing
 const inFlightVerDecisions = new Map(); // verId -> "approving" | "rejecting"
 
 function normalizeStatus(status) {
   return String(status || "").trim().toUpperCase();
+}
+
+function buildVerImages(req) {
+  const docSrc = req.nidImage || req.docPhotoBase64 || req.documentPhotoURL || "";
+  const selfieSrc = req.selfieImage || req.selfiePhotoBase64 || req.selfiePhotoURL || "";
+  const list = [];
+  if (docSrc) list.push({ key: "doc", src: docSrc, title: t("verDocPhotoTitle") });
+  if (selfieSrc) list.push({ key: "selfie", src: selfieSrc, title: t("verSelfiePhotoTitle") });
+  return { docSrc, selfieSrc, list };
 }
 
 export function renderVerifications(container, ctx) {
@@ -40,8 +50,7 @@ export function renderVerifications(container, ctx) {
                 const nameMatches =
                   (req.docFullName || "").trim().toLowerCase() === (req.userName || "").trim().toLowerCase();
                 const ageOk = Number(req.age || 0) >= 18;
-                const docSrc = req.nidImage || req.docPhotoBase64 || req.documentPhotoURL || "";
-                const selfieSrc = req.selfieImage || req.selfiePhotoBase64 || req.selfiePhotoURL || "";
+                const { docSrc, selfieSrc } = buildVerImages(req);
                 const flightState = inFlightVerDecisions.get(req.id) || "";
                 const isBusy = Boolean(flightState);
                 return `
@@ -68,22 +77,39 @@ export function renderVerifications(container, ctx) {
                     </div>
 
                     <div class="verify-photos" oncontextmenu="return false">
-                      <div class="protected-photo-box">
-                        <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verDocPhotoTitle"))}</div>
-                        <div class="protected-overlay" oncontextmenu="return false"></div>
+                      <div class="photo-card-wrap">
+                        <div class="protected-photo-box ${docSrc ? "has-photo" : ""}" data-ver-id="${escapeHtml(req.id)}" data-photo-key="doc">
+                          <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verDocPhotoTitle"))}</div>
+                          <div class="protected-overlay" oncontextmenu="return false"></div>
+                          ${
+                            docSrc
+                              ? `<img class="protected-photo" src="${escapeHtml(docSrc)}" draggable="false" alt="Document Photo" />
+                                 <div class="muted small" style="color:#d6cce6;margin-top:4px">${escapeHtml(t("verClickHint"))}</div>`
+                              : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoDocPhoto"))}</div>`
+                          }
+                        </div>
                         ${
                           docSrc
-                            ? `<img class="protected-photo" src="${escapeHtml(docSrc)}" draggable="false" alt="Document Photo" />`
-                            : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoDocPhoto"))}</div>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm btn-full view-full-img-btn" data-ver-id="${escapeHtml(req.id)}" data-photo-key="doc">&#128269; ${escapeHtml(t("verViewFullImgBtn"))}</button>`
+                            : ""
                         }
                       </div>
-                      <div class="protected-photo-box">
-                        <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verSelfiePhotoTitle"))}</div>
-                        <div class="protected-overlay" oncontextmenu="return false"></div>
+
+                      <div class="photo-card-wrap">
+                        <div class="protected-photo-box ${selfieSrc ? "has-photo" : ""}" data-ver-id="${escapeHtml(req.id)}" data-photo-key="selfie">
+                          <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verSelfiePhotoTitle"))}</div>
+                          <div class="protected-overlay" oncontextmenu="return false"></div>
+                          ${
+                            selfieSrc
+                              ? `<img class="protected-photo" src="${escapeHtml(selfieSrc)}" draggable="false" alt="Live Selfie" />
+                                 <div class="muted small" style="color:#d6cce6;margin-top:4px">${escapeHtml(t("verClickHint"))}</div>`
+                              : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoSelfiePhoto"))}</div>`
+                          }
+                        </div>
                         ${
                           selfieSrc
-                            ? `<img class="protected-photo" src="${escapeHtml(selfieSrc)}" draggable="false" alt="Live Selfie" />`
-                            : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoSelfiePhoto"))}</div>`
+                            ? `<button type="button" class="btn btn-secondary btn-sm btn-full view-full-img-btn" data-ver-id="${escapeHtml(req.id)}" data-photo-key="selfie">&#128269; ${escapeHtml(t("verViewFullImgBtn"))}</button>`
+                            : ""
                         }
                       </div>
                     </div>
@@ -252,6 +278,23 @@ export function renderVerifications(container, ctx) {
 
   // Event delegation survives live snapshot DOM updates
   container.onclick = async (e) => {
+    const zoomTrigger =
+      e.target.closest?.(".view-full-img-btn") ||
+      e.target.closest?.(".protected-photo-box.has-photo");
+    if (zoomTrigger) {
+      const verId = zoomTrigger.dataset.verId;
+      const photoKey = zoomTrigger.dataset.photoKey;
+      const req =
+        pending.find((p) => p.id === verId) ||
+        (data.verifications || []).find((p) => p.id === verId);
+      if (req) {
+        const { list } = buildVerImages(req);
+        const startIdx = Math.max(0, list.findIndex((item) => item.key === photoKey));
+        openImageLightbox(list, startIdx);
+      }
+      return;
+    }
+
     const approveBtn = e.target.closest?.(".approve-ver-btn");
     const rejectBtn = e.target.closest?.(".reject-ver-btn");
     if (!approveBtn && !rejectBtn) return;

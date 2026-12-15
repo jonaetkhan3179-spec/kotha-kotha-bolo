@@ -13,6 +13,7 @@ import {
   toast
 } from "../firebase-init.js";
 import { t } from "../i18n.js";
+import { openImageLightbox } from "../lightbox.js";
 
 let searchQuery = "";
 
@@ -219,22 +220,38 @@ function showUserDetailModal(user, ctx) {
                 ${escapeHtml(t("verAge"))}: <strong>${escapeHtml(latestVer.age ?? user.age ?? "-")}</strong>
               </div>
               <div class="verify-photos" oncontextmenu="return false">
-                <div class="protected-photo-box">
-                  <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verDocPhotoTitle"))}</div>
-                  <div class="protected-overlay" oncontextmenu="return false"></div>
+                <div class="photo-card-wrap">
+                  <div class="protected-photo-box ${docSrc ? "has-photo" : ""}" data-modal-photo-key="doc">
+                    <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verDocPhotoTitle"))}</div>
+                    <div class="protected-overlay" oncontextmenu="return false"></div>
+                    ${
+                      docSrc
+                        ? `<img class="protected-photo" src="${escapeHtml(docSrc)}" draggable="false" alt="Document Photo" />
+                           <div class="muted small" style="color:#d6cce6;margin-top:4px">${escapeHtml(t("verClickHint"))}</div>`
+                        : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoDocPhoto"))}</div>`
+                    }
+                  </div>
                   ${
                     docSrc
-                      ? `<img class="protected-photo" src="${escapeHtml(docSrc)}" draggable="false" alt="Document Photo" />`
-                      : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoDocPhoto"))}</div>`
+                      ? `<button type="button" class="btn btn-secondary btn-sm btn-full modal-view-full-img-btn" data-modal-photo-key="doc">&#128269; ${escapeHtml(t("verViewFullImgBtn"))}</button>`
+                      : ""
                   }
                 </div>
-                <div class="protected-photo-box">
-                  <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verSelfiePhotoTitle"))}</div>
-                  <div class="protected-overlay" oncontextmenu="return false"></div>
+                <div class="photo-card-wrap">
+                  <div class="protected-photo-box ${selfieSrc ? "has-photo" : ""}" data-modal-photo-key="selfie">
+                    <div class="muted small" style="margin-bottom:6px;color:#fff">${escapeHtml(t("verSelfiePhotoTitle"))}</div>
+                    <div class="protected-overlay" oncontextmenu="return false"></div>
+                    ${
+                      selfieSrc
+                        ? `<img class="protected-photo" src="${escapeHtml(selfieSrc)}" draggable="false" alt="Live Selfie" />
+                           <div class="muted small" style="color:#d6cce6;margin-top:4px">${escapeHtml(t("verClickHint"))}</div>`
+                        : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoSelfiePhoto"))}</div>`
+                    }
+                  </div>
                   ${
                     selfieSrc
-                      ? `<img class="protected-photo" src="${escapeHtml(selfieSrc)}" draggable="false" alt="Live Selfie" />`
-                      : `<div class="muted small" style="color:#ccc;padding:24px 0">${escapeHtml(t("verNoSelfiePhoto"))}</div>`
+                      ? `<button type="button" class="btn btn-secondary btn-sm btn-full modal-view-full-img-btn" data-modal-photo-key="selfie">&#128269; ${escapeHtml(t("verViewFullImgBtn"))}</button>`
+                      : ""
                   }
                 </div>
               </div>
@@ -298,6 +315,17 @@ function showUserDetailModal(user, ctx) {
     `,
     (root) => {
       root.querySelector("#close-user-modal").onclick = closeModal;
+
+      const modalImgList = [];
+      if (docSrc) modalImgList.push({ key: "doc", src: docSrc, title: t("verDocPhotoTitle") });
+      if (selfieSrc) modalImgList.push({ key: "selfie", src: selfieSrc, title: t("verSelfiePhotoTitle") });
+      root.querySelectorAll(".protected-photo-box.has-photo, .modal-view-full-img-btn").forEach((el) => {
+        el.onclick = () => {
+          const key = el.dataset.modalPhotoKey;
+          const idx = Math.max(0, modalImgList.findIndex((item) => item.key === key));
+          openImageLightbox(modalImgList, idx);
+        };
+      });
 
       const handleModalVerification = async (isApproved) => {
         const reasonInput = root.querySelector("#modal-ver-reject-reason");

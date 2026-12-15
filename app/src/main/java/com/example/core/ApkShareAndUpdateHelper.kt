@@ -22,9 +22,15 @@ import java.net.URL
 data class FirestoreAppUpdateInfo(
     val latestVersionCode: Int = 0,
     val latestVersionName: String = "",
+    val apkUrl: String = "",
     val apkDownloadUrl: String = "",
+    val forceUpdate: Boolean = false,
+    val updateMessage: String = "",
     val updateNotes: String = ""
-)
+) {
+    fun effectiveApkUrl(): String = apkUrl.ifBlank { apkDownloadUrl }.trim()
+    fun effectiveMessage(): String = updateMessage.ifBlank { updateNotes }.trim()
+}
 
 data class AppReleaseInfo(
     val tagName: String,
@@ -33,7 +39,8 @@ data class AppReleaseInfo(
     val htmlUrl: String,
     val releaseNotes: String,
     val assetSizeBytes: Long,
-    val versionCode: Int = 0
+    val versionCode: Int = 0,
+    val forceUpdate: Boolean = false
 )
 
 object UpdateVersionComparator {
@@ -59,8 +66,10 @@ object UpdateVersionComparator {
         localVersionName: String,
         remoteVersionCode: Int = 0
     ): Boolean {
-        if (remoteVersionCode > 0 && localVersionCode > 0 && remoteVersionCode > localVersionCode) {
-            return true
+        if (remoteVersionCode > 0 && localVersionCode > 0) {
+            if (remoteVersionCode != localVersionCode) {
+                return remoteVersionCode > localVersionCode
+            }
         }
         val remoteSource = if (Regex("\\d+").containsMatchIn(remoteTag)) remoteTag else remoteName
         val remoteTuple = parseVersionTuple(remoteSource)
@@ -82,6 +91,13 @@ object ApkShareAndUpdateHelper {
 
     fun defaultReleaseApkUrl(githubRepo: String = BuildConfig.GITHUB_REPO): String =
         "https://github.com/$githubRepo/releases/latest/download/BaatKiya-Video-Chat.apk"
+
+    fun isPlayStoreOrExternalPageUrl(url: String): Boolean {
+        val trimmed = url.trim().lowercase()
+        if (trimmed.isBlank()) return false
+        if (trimmed.startsWith("market://") || trimmed.contains("play.google.com")) return true
+        return !trimmed.endsWith(".apk") && !trimmed.contains("/releases/") && !trimmed.contains(".apk?")
+    }
 
     suspend fun prepareAndShareApk(
         context: Context,
@@ -139,11 +155,16 @@ object ApkShareAndUpdateHelper {
         firestoreInfo: FirestoreAppUpdateInfo? = null,
         githubRepo: String = BuildConfig.GITHUB_REPO,
         localVersionCode: Int = BuildConfig.VERSION_CODE,
-        localVersionName: String = BuildConfig.VERSION_NAME
+        localVersionName: String = BuildConfig.VERSION_NAME,
+        checkGitHubFallback: Boolean = true
     ): AppReleaseInfo? {
-        val ghRelease = runCatching {
-            fetchLatestGitHubReleaseRaw(githubRepo, localVersionName)
-        }.getOrNull()
+        val ghRelease = if (checkGitHubFallback) {
+            runCatching {
+                fetchLatestGitHubReleaseRaw(githubRepo, localVersionName)
+            }.getOrNull()
+        } else {
+            null
+        }
 
         val firestoreNewer = firestoreInfo != null && UpdateVersionComparator.isRemoteNewer(
             remoteTag = firestoreInfo.latestVersionName,
@@ -164,7 +185,7 @@ object ApkShareAndUpdateHelper {
         if (!firestoreNewer && !githubNewer) return null
 
         val releasesHtmlFallback = "https://github.com/$githubRepo/releases/latest"
-        if (firestoreNewer && firestoreInfo != null) {
+        if (firestoreNewer) {
             val ghIsEvenNewerThanFirestore = ghRelease != null && UpdateVersionComparator.isRemoteNewer(
                 remoteTag = ghRelease.tagName,
                 remoteName = ghRelease.releaseName,
@@ -172,24 +193,25 @@ object ApkShareAndUpdateHelper {
                 localVersionName = firestoreInfo.latestVersionName.ifBlank { localVersionName },
                 remoteVersionCode = ghRelease.versionCode
             )
-            if (ghIsEvenNewerThanFirestore && ghRelease != null) {
-                return ghRelease
+            if (ghIsEvenNewerThanFirestore) {
+                return ghRelease.copy(forceUpdate = firestoreInfo.forceUpdate && firestoreInfo.latestVersionCode >= ghRelease.versionCode)
             }
-            val directApkUrl = firestoreInfo.apkDownloadUrl.trim()
-                .takeIf { it.startsWith("https://", ignoreCase = true) }
+            val directApkUrl = firestoreInfo.effectiveApkUrl()
+                .takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("market://", ignoreCase = true) }
                 ?: ghRelease?.downloadUrl?.takeIf { it.isNotBlank() }
                 ?: defaultReleaseApkUrl(githubRepo)
             val versionLabel = firestoreInfo.latestVersionName.ifBlank {
                 if (firestoreInfo.latestVersionCode > 0) "1.0.${firestoreInfo.latestVersionCode}" else ghRelease?.tagName.orEmpty()
-            }
+            }.removePrefix("v").removePrefix("V")
             return AppReleaseInfo(
-                tagName = versionLabel.let { if (it.startsWith("v", ignoreCase = true)) it else "v$it" },
+                tagName = "v$versionLabel",
                 releaseName = "BaatKiya - Video Chat v$versionLabel",
                 downloadUrl = directApkUrl,
                 htmlUrl = ghRelease?.htmlUrl ?: releasesHtmlFallback,
-                releaseNotes = firestoreInfo.updateNotes.ifBlank { ghRelease?.releaseNotes.orEmpty() },
+                releaseNotes = firestoreInfo.effectiveMessage().ifBlank { ghRelease?.releaseNotes.orEmpty() },
                 assetSizeBytes = ghRelease?.assetSizeBytes ?: 0L,
-                versionCode = firestoreInfo.latestVersionCode
+                versionCode = firestoreInfo.latestVersionCode,
+                forceUpdate = firestoreInfo.forceUpdate
             )
         }
 
@@ -204,7 +226,8 @@ object ApkShareAndUpdateHelper {
         firestoreInfo = null,
         githubRepo = githubRepo,
         localVersionCode = localVersionCode,
-        localVersionName = localVersionName
+        localVersionName = localVersionName,
+        checkGitHubFallback = true
     )
 
     private suspend fun fetchLatestGitHubReleaseRaw(
@@ -241,16 +264,20 @@ object ApkShareAndUpdateHelper {
                 htmlUrl = htmlUrl,
                 releaseNotes = releaseNotes,
                 assetSizeBytes = apkSize,
-                versionCode = parsedCode
+                versionCode = parsedCode,
+                forceUpdate = false
             )
         }
 
         fun fetchJson(urlStr: String): String? {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                useCaches = false
                 connectTimeout = 10_000
                 readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Cache-Control", "no-cache, no-store, must-revalidate")
+                setRequestProperty("Pragma", "no-cache")
                 setRequestProperty("User-Agent", "BaatKiya-Android/$localVersionName")
             }
             return try {

@@ -287,6 +287,9 @@ interface UiStrings {
     val checkingUpdatesMsg: String
     val alreadyLatestVersionMsg: String
     val updateAvailableTitle: String
+    val updateFullscreenHeadlineFormat: (String) -> String
+    val defaultUpdateMessage: String
+    val forceUpdateRequiredMsg: String
     val updateAvailableBodyFormat: (String, String) -> String
     val updateNowLabel: String
     val updateLaterLabel: String

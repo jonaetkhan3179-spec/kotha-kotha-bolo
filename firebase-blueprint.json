@@ -352,6 +352,9 @@
         "latestVersionCode": { "type": "integer" },
         "latestVersionName": { "type": "string" },
         "apkDownloadUrl": { "type": "string" },
+        "apkUrl": { "type": "string" },
+        "forceUpdate": { "type": "boolean" },
+        "updateMessage": { "type": "string" },
         "updateNotes": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

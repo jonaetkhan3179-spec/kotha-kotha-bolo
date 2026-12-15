@@ -419,9 +419,16 @@ data class AppConfig(
     val latestVersionCode: Long = 0L,
     val latestVersionName: String = "",
     val apkDownloadUrl: String = "",
+    val apkUrl: String = "",
+    val forceUpdate: Boolean = false,
+    val updateMessage: String = "",
     val updateNotes: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    fun effectiveApkUrl(): String = apkUrl.ifBlank { apkDownloadUrl }.trim()
+
+    fun effectiveUpdateMessage(): String = updateMessage.ifBlank { updateNotes }.trim()
+
     fun feePercentFor(method: WithdrawMethod): Double = when (method) {
         WithdrawMethod.BKASH -> bkashFeePercent
         WithdrawMethod.NAGAD -> nagadFeePercent

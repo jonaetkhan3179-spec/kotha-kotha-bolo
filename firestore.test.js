@@ -916,15 +916,25 @@ test("Fake/Duplicate TrxID block system, usedTrxIds uniqueness, public maintenan
     mainAdminDb.collection("app_config").doc("status").set({
       maintenanceMode: true,
       maintenanceMessage: "Server kaj cholche, 1 ghonta por aso",
-      latestVersionCode: 1006,
-      latestVersionName: "1.0.1006",
-      apkDownloadUrl: "https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/latest/download/BaatKiya-Video-Chat.apk",
+      latestVersionCode: 1012,
+      latestVersionName: "1.0.1012",
+      apkUrl: "https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/download/v1.0.1012/BaatKiya-Video-Chat.apk",
+      apkDownloadUrl: "https://github.com/jonaetkhan3179-spec/kotha-kotha-bolo/releases/download/v1.0.1012/BaatKiya-Video-Chat.apk",
+      forceUpdate: true,
+      updateMessage: "New update available",
       updateNotes: "Verification & update fix",
       updatedAt: now,
     })
   );
   await assertSucceeds(unauthDb.collection("app_config").doc("status").get());
   await assertFails(unauthDb.collection("app_config").doc("global").get());
+  await assertFails(
+    mainAdminDb.collection("app_config").doc("status").set({
+      maintenanceMode: false,
+      forceUpdate: "yes",
+      updatedAt: now,
+    })
+  );
   await assertFails(
     unauthDb.collection("app_config").doc("status").set({
       maintenanceMode: false,

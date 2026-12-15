@@ -342,6 +342,9 @@ service cloud.firestore {
              (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 0)) &&
              (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40)) &&
              (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500)) &&
+             (!('apkUrl' in data) || (data.apkUrl is string && data.apkUrl.size() <= 500)) &&
+             (!('forceUpdate' in data) || data.forceUpdate is bool) &&
+             (!('updateMessage' in data) || (data.updateMessage is string && data.updateMessage.size() <= 500)) &&
              (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 500)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -349,7 +352,8 @@ service cloud.firestore {
     function isValidAppStatus(data) {
       return data.keys().hasOnly([
                'maintenanceMode', 'maintenanceMessage',
-               'latestVersionCode', 'latestVersionName', 'apkDownloadUrl', 'updateNotes',
+               'latestVersionCode', 'latestVersionName',
+               'apkDownloadUrl', 'apkUrl', 'forceUpdate', 'updateMessage', 'updateNotes',
                'updatedAt'
              ]) &&
              data.maintenanceMode is bool &&
@@ -357,6 +361,9 @@ service cloud.firestore {
              (!('latestVersionCode' in data) || (data.latestVersionCode is int && data.latestVersionCode >= 0)) &&
              (!('latestVersionName' in data) || (data.latestVersionName is string && data.latestVersionName.size() <= 40)) &&
              (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500)) &&
+             (!('apkUrl' in data) || (data.apkUrl is string && data.apkUrl.size() <= 500)) &&
+             (!('forceUpdate' in data) || data.forceUpdate is bool) &&
+             (!('updateMessage' in data) || (data.updateMessage is string && data.updateMessage.size() <= 500)) &&
              (!('updateNotes' in data) || (data.updateNotes is string && data.updateNotes.size() <= 500)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }

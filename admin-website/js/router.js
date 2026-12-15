@@ -13,6 +13,7 @@ import { renderPrices } from "./pages/prices.js";
 import { renderTopTalkers } from "./pages/toptalkers.js";
 import { renderPaymentSettings } from "./pages/payment-settings.js";
 import { renderAppStatus } from "./pages/app-status.js";
+import { renderAppUpdates } from "./pages/app-updates.js";
 import { renderAdminSettings } from "./pages/admin-settings.js";
 
 /**
@@ -123,6 +124,13 @@ export const PAGES = [
     subtitle: () => t("page_appStatus_sub"),
     mainAdminOnly: false,
     render: renderAppStatus
+  },
+  {
+    id: "app-updates",
+    title: () => t("page_appUpdates_title"),
+    subtitle: () => t("page_appUpdates_sub"),
+    mainAdminOnly: false,
+    render: renderAppUpdates
   },
   {
     id: "admin-settings",

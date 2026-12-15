@@ -69,10 +69,11 @@ class MainActivity : ComponentActivity() {
             val currentLang by remember { LanguagePreferences.observeLanguage(this) }
                 .collectAsStateWithLifecycle(initialValue = AppLang.EN)
 
-            val maintenanceState by remember(db) {
-                KothaRepository(db).observePublicMaintenanceStatus()
-            }.collectAsStateWithLifecycle(initialValue = false to "")
-            val (maintenanceMode, maintenanceMessage) = maintenanceState
+            val publicAppStatus by remember(db) {
+                KothaRepository(db).observePublicAppStatus()
+            }.collectAsStateWithLifecycle(initialValue = KothaRepository.PublicAppStatus())
+            val maintenanceMode = publicAppStatus.maintenanceMode
+            val maintenanceMessage = publicAppStatus.maintenanceMessage
 
             val scope = rememberCoroutineScope()
             val repo = remember(db) { KothaRepository(db) }
@@ -83,29 +84,74 @@ class MainActivity : ComponentActivity() {
             var checkingUpdates by remember { mutableStateOf(false) }
             val activeStrings = remember(currentLang) { stringsFor(currentLang) }
 
-            LaunchedEffect(Unit) {
+            suspend fun runServerUpdateCheck(includeGlobal: Boolean): AppReleaseInfo? {
                 val fsInfo = runCatching {
-                    repo.fetchLatestAppUpdateInfo(includeGlobalFallback = Firebase.auth.currentUser != null)
+                    repo.fetchLatestAppUpdateInfo(includeGlobalFallback = includeGlobal)
                 }.getOrNull()
-                runCatching { ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo) }
-                    .onSuccess { release ->
-                        if (release != null && release.tagName != dismissedTag) {
-                            availableRelease = release
-                        }
+                val found = runCatching {
+                    ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo)
+                }.getOrNull()
+                if (found != null) {
+                    val userEmail = Firebase.auth.currentUser?.email
+                    if (userEmail != null &&
+                        userEmail.equals(com.example.model.KothaConstants.ADMIN_EMAIL, ignoreCase = true) &&
+                        found.versionCode > (fsInfo?.latestVersionCode ?: 0)
+                    ) {
+                        repo.syncLatestReleaseToFirestore(
+                            versionCode = found.versionCode,
+                            versionName = found.tagName,
+                            apkUrl = found.downloadUrl
+                        )
                     }
+                    if (found.forceUpdate || found.tagName != dismissedTag) {
+                        availableRelease = found
+                    }
+                } else if (fsInfo != null && fsInfo.latestVersionCode >= BuildConfig.VERSION_CODE) {
+                    availableRelease = null
+                }
+                return found
+            }
+
+            LaunchedEffect(Unit) {
+                runServerUpdateCheck(includeGlobal = Firebase.auth.currentUser != null)
             }
 
             LaunchedEffect(currentUser?.uid) {
-                if (currentUser != null && availableRelease == null) {
-                    val fsInfo = runCatching {
-                        repo.fetchLatestAppUpdateInfo(includeGlobalFallback = true)
-                    }.getOrNull()
-                    runCatching { ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo) }
-                        .onSuccess { release ->
-                            if (release != null && release.tagName != dismissedTag) {
-                                availableRelease = release
-                            }
+                if (currentUser != null) {
+                    runServerUpdateCheck(includeGlobal = true)
+                }
+            }
+
+            val rootLifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(rootLifecycleOwner, currentUser?.uid) {
+                val obs = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        scope.launch {
+                            runServerUpdateCheck(includeGlobal = Firebase.auth.currentUser != null)
                         }
+                    }
+                }
+                rootLifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { rootLifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+
+            LaunchedEffect(publicAppStatus.updateInfo) {
+                val fsInfo = publicAppStatus.updateInfo ?: return@LaunchedEffect
+                val release = runCatching {
+                    ApkShareAndUpdateHelper.checkForAppUpdate(
+                        firestoreInfo = fsInfo,
+                        checkGitHubFallback = false
+                    )
+                }.getOrNull()
+                if (release != null) {
+                    if (release.forceUpdate || release.tagName != dismissedTag) {
+                        availableRelease = release
+                    }
+                } else if (fsInfo.latestVersionCode > 0 && fsInfo.latestVersionCode <= BuildConfig.VERSION_CODE) {
+                    val cur = availableRelease
+                    if (cur != null && cur.versionCode <= BuildConfig.VERSION_CODE) {
+                        availableRelease = null
+                    }
                 }
             }
 
@@ -150,8 +196,10 @@ class MainActivity : ComponentActivity() {
                             release = release,
                             strings = activeStrings,
                             onDismiss = {
-                                dismissedTag = release.tagName
-                                availableRelease = null
+                                if (!release.forceUpdate) {
+                                    dismissedTag = release.tagName
+                                    availableRelease = null
+                                }
                             }
                         )
                     }
@@ -197,15 +245,10 @@ class MainActivity : ComponentActivity() {
                             if (!checkingUpdates) {
                                 checkingUpdates = true
                                 scope.launch {
-                                    val fsInfo = runCatching {
-                                        repo.fetchLatestAppUpdateInfo(includeGlobalFallback = true)
-                                    }.getOrNull()
-                                    val found = runCatching {
-                                        ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo)
-                                    }.getOrNull()
+                                    dismissedTag = null
+                                    val found = runServerUpdateCheck(includeGlobal = true)
                                     checkingUpdates = false
                                     if (found != null) {
-                                        dismissedTag = null
                                         availableRelease = found
                                     } else {
                                         onNoUpdate(activeStrings.alreadyLatestVersionMsg)
@@ -214,12 +257,15 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onRemoteUpdateFound = { fsInfo ->
-                            if (availableRelease == null) {
-                                scope.launch {
-                                    val release = runCatching {
-                                        ApkShareAndUpdateHelper.checkForAppUpdate(firestoreInfo = fsInfo)
-                                    }.getOrNull()
-                                    if (release != null && release.tagName != dismissedTag) {
+                            scope.launch {
+                                val release = runCatching {
+                                    ApkShareAndUpdateHelper.checkForAppUpdate(
+                                        firestoreInfo = fsInfo,
+                                        checkGitHubFallback = false
+                                    )
+                                }.getOrNull()
+                                if (release != null) {
+                                    if (release.forceUpdate || release.tagName != dismissedTag) {
                                         availableRelease = release
                                     }
                                 }
@@ -233,8 +279,10 @@ class MainActivity : ComponentActivity() {
                             release = release,
                             strings = activeStrings,
                             onDismiss = {
-                                dismissedTag = release.tagName
-                                availableRelease = null
+                                if (!release.forceUpdate) {
+                                    dismissedTag = release.tagName
+                                    availableRelease = null
+                                }
                             }
                         )
                     }

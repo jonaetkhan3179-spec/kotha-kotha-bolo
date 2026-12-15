@@ -13,6 +13,7 @@ import {
   toast
 } from "../firebase-init.js";
 import { t } from "../i18n.js";
+import { openImageLightbox } from "../lightbox.js";
 
 export function renderPayments(container, ctx, filterKind = "COIN") {
   if (!ctx.isMainAdmin) {
@@ -123,18 +124,7 @@ export function renderPayments(container, ctx, filterKind = "COIN") {
 
   container.querySelectorAll(".payment-screenshot-img").forEach((img) => {
     img.onclick = () => {
-      openModal(
-        `
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <h3 style="margin:0">${escapeHtml(t("payScreenshotTitle"))}</h3>
-            <button id="close-shot-modal" class="btn btn-secondary btn-sm">${escapeHtml(t("commonClose"))}</button>
-          </div>
-          <img src="${escapeHtml(img.src)}" style="width:100%;max-height:78vh;object-fit:contain;border-radius:12px;background:#140f1f" alt="Payment Screenshot Full" />
-        `,
-        (root) => {
-          root.querySelector("#close-shot-modal").onclick = closeModal;
-        }
-      );
+      openImageLightbox([{ src: img.src, title: t("payScreenshotTitle") }], 0);
     };
   });
 

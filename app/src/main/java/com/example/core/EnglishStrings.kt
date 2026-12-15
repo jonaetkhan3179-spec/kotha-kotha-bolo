@@ -289,8 +289,14 @@ internal object EnglishUiStrings : UiStrings {
     override val actionFailedMsg = "Request failed. Please try again."
     override val checkUpdatesLabel = "Check for Updates"
     override val checkingUpdatesMsg = "Checking for updates..."
-    override val alreadyLatestVersionMsg = "You already have the latest version"
+    override val alreadyLatestVersionMsg = "You are on latest version"
     override val updateAvailableTitle = "New Update Available"
+    override val updateFullscreenHeadlineFormat: (String) -> String = { ver ->
+        val clean = ver.trim().let { if (it.startsWith("v", ignoreCase = true)) it else "v$it" }
+        "New Update Available $clean"
+    }
+    override val defaultUpdateMessage = "New update available"
+    override val forceUpdateRequiredMsg = "This update is mandatory. Please update now to continue using BaatKiya."
     override val updateAvailableBodyFormat: (String, String) -> String = { latestVer, currentVer ->
         "A newer version ($latestVer) is ready. You are using v$currentVer. Your login and saved data will remain safe."
     }
@@ -299,6 +305,6 @@ internal object EnglishUiStrings : UiStrings {
     override val downloadingUpdateMsg = "Downloading update APK..."
     override val allowInstallUnknownAppsMsg = "Please allow \"Install unknown apps\" for BaatKiya so the update can install."
     override val updateDownloadFailedMsg = "Could not download the update APK. Please try again."
-    override val openDownloadInBrowserLabel = "Download in Browser"
+    override val openDownloadInBrowserLabel = "Download / Open Link"
     override val appLang = AppLang.EN
 }

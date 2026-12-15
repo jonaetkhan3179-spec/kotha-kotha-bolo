@@ -296,6 +296,7 @@ interface UiStrings {
     val downloadingUpdateMsg: String
     val allowInstallUnknownAppsMsg: String
     val updateDownloadFailedMsg: String
+    val updateSignatureConflictMsg: String
     val openDownloadInBrowserLabel: String
     val appLang: AppLang
 

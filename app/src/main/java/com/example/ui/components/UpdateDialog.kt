@@ -57,6 +57,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.core.ApkShareAndUpdateHelper
+import com.example.core.ApkSignatureMismatchException
 import com.example.core.AppReleaseInfo
 import com.example.core.UiStrings
 import com.example.ui.theme.KothaPink
@@ -85,7 +86,13 @@ fun UpdateAvailableDialog(
         } else {
             awaitingInstallPermission = false
             ApkShareAndUpdateHelper.launchApkInstaller(context, apkFile)
-                .onFailure { errorMsg = it.localizedMessage ?: strings.updateDownloadFailedMsg }
+                .onFailure { err ->
+                    errorMsg = if (err is ApkSignatureMismatchException) {
+                        strings.updateSignatureConflictMsg
+                    } else {
+                        err.localizedMessage ?: strings.updateDownloadFailedMsg
+                    }
+                }
         }
     }
 
@@ -96,7 +103,13 @@ fun UpdateAvailableDialog(
         if (apk != null && !ApkShareAndUpdateHelper.needsInstallUnknownSourcesPermission(context)) {
             awaitingInstallPermission = false
             ApkShareAndUpdateHelper.launchApkInstaller(context, apk)
-                .onFailure { errorMsg = it.localizedMessage ?: strings.updateDownloadFailedMsg }
+                .onFailure { err ->
+                    errorMsg = if (err is ApkSignatureMismatchException) {
+                        strings.updateSignatureConflictMsg
+                    } else {
+                        err.localizedMessage ?: strings.updateDownloadFailedMsg
+                    }
+                }
         }
     }
 

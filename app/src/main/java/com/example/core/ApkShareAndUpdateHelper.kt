@@ -3,6 +3,8 @@ package com.example.core
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -18,6 +20,12 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+
+class ApkSignatureMismatchException(
+    val installedSha256: String,
+    val downloadedSha256: String
+) : IllegalStateException("APK signature mismatch (installed=$installedSha256, downloaded=$downloadedSha256)")
 
 data class FirestoreAppUpdateInfo(
     val latestVersionCode: Int = 0,
@@ -405,7 +413,55 @@ object ApkShareAndUpdateHelper {
         }
     }
 
+    fun sha256HexFromCertBytes(certBytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
+        return digest.joinToString("") { "%02X".format(it) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSigningSha256List(packageInfo: PackageInfo): List<String> {
+        val certs = mutableListOf<ByteArray>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageInfo.signingInfo?.let { signingInfo ->
+                signingInfo.apkContentsSigners?.forEach { certs.add(it.toByteArray()) }
+                signingInfo.signingCertificateHistory?.forEach { certs.add(it.toByteArray()) }
+            }
+        }
+        if (certs.isEmpty()) {
+            packageInfo.signatures?.forEach { certs.add(it.toByteArray()) }
+        }
+        return certs.map { sha256HexFromCertBytes(it) }.distinct()
+    }
+
+    @Suppress("DEPRECATION")
+    fun verifyDownloadedApkForInPlaceUpdate(context: Context, apkFile: File): Result<Unit> = runCatching {
+        if (!apkFile.exists() || apkFile.length() < MIN_VALID_APK_BYTES) {
+            error("Downloaded APK file is incomplete.")
+        }
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: error("Could not read downloaded APK package.")
+        if (!archiveInfo.packageName.isNullOrBlank() && archiveInfo.packageName != context.packageName) {
+            error("Package name mismatch (${archiveInfo.packageName}).")
+        }
+        val installedInfo = pm.getPackageInfo(context.packageName, flags)
+        val installedSigs = extractSigningSha256List(installedInfo)
+        val archiveSigs = extractSigningSha256List(archiveInfo)
+        if (installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() && installedSigs.none { it in archiveSigs }) {
+            throw ApkSignatureMismatchException(
+                installedSha256 = installedSigs.first(),
+                downloadedSha256 = archiveSigs.first()
+            )
+        }
+    }
+
     fun launchApkInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
+        verifyDownloadedApkForInPlaceUpdate(context, apkFile).getOrThrow()
         val apkUri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",

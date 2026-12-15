@@ -241,5 +241,14 @@ class ExampleUnitTest {
             checkGitHubFallback = false
         )
         assertNull(updateFor1012)
+
+        // Signature conflict message & certificate digest determinism
+        val en = stringsFor(AppLang.EN)
+        val bn = stringsFor(AppLang.BN)
+        assertTrue(en.updateSignatureConflictMsg.contains("in-place"))
+        assertTrue(bn.updateSignatureConflictMsg.contains("Uninstall"))
+        val certHash = ApkShareAndUpdateHelper.sha256HexFromCertBytes("baatkiya-cert".toByteArray())
+        assertEquals(64, certHash.length)
+        assertEquals(certHash, ApkShareAndUpdateHelper.sha256HexFromCertBytes("baatkiya-cert".toByteArray()))
     }
 }

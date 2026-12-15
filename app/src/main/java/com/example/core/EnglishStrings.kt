@@ -305,6 +305,7 @@ internal object EnglishUiStrings : UiStrings {
     override val downloadingUpdateMsg = "Downloading update APK..."
     override val allowInstallUnknownAppsMsg = "Please allow \"Install unknown apps\" for BaatKiya so the update can install."
     override val updateDownloadFailedMsg = "Could not download the update APK. Please try again."
+    override val updateSignatureConflictMsg = "Your currently installed build used a different signing key. Download the APK below, uninstall the old app once, and install this permanent build—future updates will install in-place without uninstalling."
     override val openDownloadInBrowserLabel = "Download / Open Link"
     override val appLang = AppLang.EN
 }

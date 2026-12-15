@@ -31,31 +31,48 @@ jobs:
             "$SDK_MGR" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" || true
           fi
 
-      - name: Prepare debug signing keystore
+      - name: Prepare permanent signing keystore (Never generate random key)
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          EXPECTED_SIGNING_SHA256_VAR: ${{ vars.EXPECTED_SIGNING_SHA256 }}
         run: |
+          EXPECTED_SHA256="${EXPECTED_SIGNING_SHA256_VAR:-23EC0FB821F8D94301F324F2B90EFAED90380F4C31D1D0AD4731A61EAB739E1A}"
+          EXPECTED_SHA256="$(printf '%s' "$EXPECTED_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > debug.keystore
             echo "KEYSTORE_SOURCE=GitHub Secret DEBUG_KEYSTORE_BASE64" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ] && [ -s debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "KEYSTORE_SOURCE=debug.keystore.base64 (Consistent Key)" >> "$GITHUB_ENV"
+            echo "KEYSTORE_SOURCE=debug.keystore.base64 (Permanent Project Key)" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore ] && [ -s debug.keystore ]; then
+            echo "KEYSTORE_SOURCE=debug.keystore (Permanent Project Key)" >> "$GITHUB_ENV"
           else
-            keytool -genkeypair -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "KEYSTORE_SOURCE=Generated Fallback Keystore" >> "$GITHUB_ENV"
+            echo "::error::PERMANENT KEYSTORE MISSING! Refusing to generate a random keystore because mismatched signatures break in-place updates."
+            echo "::error::Fix: Open debug.keystore.base64 in AI Studio, copy its entire text, and add it as GitHub Repo Secret DEBUG_KEYSTORE_BASE64."
+            exit 1
           fi
-          test -s debug.keystore || { echo "ERROR: debug.keystore is empty!"; exit 1; }
-          SHA1=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
-          SHA256=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
+
+          test -s debug.keystore || { echo "::error::debug.keystore is empty!"; exit 1; }
+          KEYTOOL_OUT="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android)" || {
+            echo "::error::Keystore alias 'androiddebugkey' or password mismatch! Must keep the exact same keystore, alias, and passwords forever."
+            exit 1
+          }
+          SHA1=$(printf '%s\n' "$KEYTOOL_OUT" | grep -m1 "SHA1:" | sed 's/.*SHA1: *//')
+          SHA256=$(printf '%s\n' "$KEYTOOL_OUT" | grep -m1 "SHA256:" | sed 's/.*SHA256: *//')
+          NORM_SHA256=$(printf '%s' "$SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+
+          if [ "$NORM_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "::error::KEYSTORE SIGNATURE MISMATCH! Loaded SHA-256=$NORM_SHA256, Expected=$EXPECTED_SHA256. Stopping build to prevent install conflict!"
+            exit 1
+          fi
+
+          echo "EXPECTED_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
           echo "APK_SHA1=$SHA1" >> "$GITHUB_ENV"
           echo "APK_SHA256=$SHA256" >> "$GITHUB_ENV"
           echo "Signing Keystore Source: $KEYSTORE_SOURCE"
-          echo "Debug Keystore SHA-1: $SHA1"
-          echo "Debug Keystore SHA-256: $SHA256"
+          echo "Permanent Keystore SHA-1: $SHA1"
+          echo "Permanent Keystore SHA-256: $SHA256"
 
       - name: Restore google-services.json if provided in GitHub Secrets
         env:
@@ -105,7 +122,7 @@ jobs:
                 let raw = "";
                 res.on("data", (c) => raw += c);
                 res.on("end", () => {
-                  let maxRel = 1011;
+                  let maxRel = 1013;
                   try {
                     const arr = JSON.parse(raw);
                     if (Array.isArray(arr)) {
@@ -117,11 +134,11 @@ jobs:
                       }
                     }
                   } catch (_) {}
-                  process.stdout.write(String(Math.max(runCode, maxRel + 1, 1012)));
+                  process.stdout.write(String(Math.max(runCode, maxRel + 1, 1014)));
                 });
               }
             );
-            req.on("error", () => process.stdout.write(String(Math.max(runCode, 1012))));
+            req.on("error", () => process.stdout.write(String(Math.max(runCode, 1014))));
           ')"
           VER_NAME="1.0.${VER_CODE}"
           APK_RELEASE_URL="https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/BaatKiya-Video-Chat.apk"
@@ -141,12 +158,89 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
             -Dorg.gradle.configuration-cache=false
 
-      - name: Verify Built APK Signing & Prepare Release File
+      - name: Verify Built APK Signature & Match Previous Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK_PATH="$(find app/build/outputs/apk/debug -name '*.apk' | head -n 1)"
+          META_PATH="$(find app/build/outputs/apk/debug -name 'output-metadata.json' | head -n 1)"
           test -f "$APK_PATH"
           cp "$APK_PATH" BaatKiya-Video-Chat.apk
-          keytool -printcert -jarfile BaatKiya-Video-Chat.apk | grep -E "SHA1:|SHA256:" || true
+
+          if [ -f "$META_PATH" ]; then
+            APP_ID="$(node -e "const m=JSON.parse(require('fs').readFileSync('$META_PATH','utf8')); console.log(m.applicationId||'');")"
+            if [ "$APP_ID" != "com.aistudio.kothabolo.vkmrqp" ]; then
+              echo "::error::APPLICATION_ID MISMATCH! Built=$APP_ID, Expected=com.aistudio.kothabolo.vkmrqp"
+              exit 1
+            fi
+          fi
+
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(command -v apksigner || find "$SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$APKSIGNER" || { echo "::error::apksigner not found in Android SDK!"; exit 1; }
+
+          NEW_CERT_OUT="$("$APKSIGNER" verify --print-certs BaatKiya-Video-Chat.apk)" || {
+            echo "::error::Built APK failed apksigner signature verification!"
+            exit 1
+          }
+          printf '%s\n' "$NEW_CERT_OUT"
+          NEW_SHA256="$(printf '%s\n' "$NEW_CERT_OUT" | grep -m1 'SHA-256 digest:' | sed 's/.*SHA-256 digest: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+
+          if [ -z "$NEW_SHA256" ] || [ "$NEW_SHA256" != "${{ env.EXPECTED_SHA256 }}" ]; then
+            echo "::error::APK SIGNATURE MISMATCH! Built APK SHA-256=$NEW_SHA256 does not match canonical project SHA-256=${{ env.EXPECTED_SHA256 }}. Stopping release!"
+            exit 1
+          fi
+
+          APKSIGNER_BIN="$APKSIGNER" NEW_SHA256="$NEW_SHA256" node -e '
+            const fs = require("fs");
+            const { execFileSync } = require("child_process");
+            async function checkPrev() {
+              const repo = process.env.GITHUB_REPOSITORY;
+              const token = process.env.GH_TOKEN || "";
+              const headers = {
+                "User-Agent": "BaatKiya-CI",
+                "Accept": "application/vnd.github+json",
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+              };
+              const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
+              if (!res.ok) {
+                console.log("No previous release found to cross-check (status " + res.status + ").");
+                return;
+              }
+              const rel = await res.json();
+              const prevTag = String(rel.tag_name || "");
+              const prevBody = String(rel.body || "");
+              const apkAsset = (rel.assets || []).find((a) => String(a.name || "").endsWith(".apk"));
+              if (!apkAsset || !apkAsset.browser_download_url) {
+                console.log("Previous release " + prevTag + " has no APK asset.");
+                return;
+              }
+              const apkRes = await fetch(apkAsset.browser_download_url, { headers: { "User-Agent": "BaatKiya-CI" } });
+              if (!apkRes.ok) {
+                console.log("Could not download previous APK (" + apkRes.status + "); skipping previous-APK check.");
+                return;
+              }
+              const buf = Buffer.from(await apkRes.arrayBuffer());
+              fs.writeFileSync("/tmp/prev-release.apk", buf);
+              const prevCert = execFileSync(process.env.APKSIGNER_BIN, ["verify", "--print-certs", "/tmp/prev-release.apk"], { encoding: "utf8" });
+              const m = prevCert.match(/SHA-256 digest:\s*([0-9a-fA-F:]+)/);
+              const prevSha256 = m ? m[1].replace(/:/g, "").toUpperCase() : "";
+              const newSha256 = process.env.NEW_SHA256;
+              console.log(`Previous release ${prevTag} APK SHA-256: ${prevSha256}`);
+              console.log(`New release APK SHA-256:            ${newSha256}`);
+              if (prevSha256 && prevSha256 !== newSha256) {
+                if (prevBody.includes("Generated Fallback Keystore")) {
+                  console.log(`::warning::Previous release ${prevTag} used a broken ephemeral fallback keystore. This release switches back to the permanent project keystore (${newSha256}). Future releases will strictly fail if signatures differ.`);
+                } else {
+                  console.error(`::error::SIGNATURE MISMATCH WITH PREVIOUS RELEASE ${prevTag}! Old=${prevSha256}, New=${newSha256}. Stopping build so in-place updates never conflict!`);
+                  process.exit(1);
+                }
+              } else {
+                console.log(`Signature VERIFIED: Matches previous release ${prevTag} (${newSha256}). In-place update guaranteed!`);
+              }
+            }
+            checkPrev().catch((err) => { console.error(err); process.exit(1); });
+          '
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2

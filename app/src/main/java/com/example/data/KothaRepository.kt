@@ -1134,19 +1134,19 @@ class KothaRepository(private val db: FirebaseFirestore) {
     ): Result<Unit> {
         val uid = requireUserId()
         return try {
-            val docPhotoBase64 = withContext(Dispatchers.Default) {
-                encodeBitmapToDataUrl(docBitmap, initialMaxDim = 960, maxChars = 280_000)
+            val nidImage = withContext(Dispatchers.Default) {
+                encodeBitmapToDataUrl(docBitmap, initialMaxDim = 800, maxChars = 200_000)
             }
-            val selfiePhotoBase64 = withContext(Dispatchers.Default) {
-                encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 840, maxChars = 280_000)
+            val selfieImage = withContext(Dispatchers.Default) {
+                encodeBitmapToDataUrl(selfieBitmap, initialMaxDim = 720, maxChars = 200_000)
             }
-            require(docPhotoBase64.isNotBlank()) {
+            require(nidImage.isNotBlank()) {
                 "Document photo could not be processed. Please re-select the photo."
             }
-            require(selfiePhotoBase64.isNotBlank()) {
+            require(selfieImage.isNotBlank()) {
                 "Live selfie photo could not be processed. Please retake the selfie."
             }
-            val verRef = db.collection("verifications").document()
+            val verRef = db.collection("verifications").document(uid)
             val userRef = db.collection("users").document(uid)
             db.runTransaction { tx ->
                 tx.get(userRef)
@@ -1165,8 +1165,10 @@ class KothaRepository(private val db: FirebaseFirestore) {
                         "docSummary" to "$docType • ${docFullName.trim()} • ****${nidLast4.trim()}".take(500),
                         "documentPhotoURL" to "",
                         "selfiePhotoURL" to "",
-                        "docPhotoBase64" to docPhotoBase64,
-                        "selfiePhotoBase64" to selfiePhotoBase64,
+                        "docPhotoBase64" to "",
+                        "selfiePhotoBase64" to "",
+                        "nidImage" to nidImage,
+                        "selfieImage" to selfieImage,
                         "selfieCaptured" to true,
                         "aiAssessment" to aiAssessment.take(1000),
                         "status" to "PENDING",
@@ -1259,11 +1261,11 @@ class KothaRepository(private val db: FirebaseFirestore) {
 
     private fun encodeBitmapToDataUrl(
         bitmap: Bitmap,
-        initialMaxDim: Int = 960,
-        maxChars: Int = 280_000
+        initialMaxDim: Int = 800,
+        maxChars: Int = 200_000
     ): String {
-        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(420), 420)
-        val qualityCandidates = listOf(82, 70, 56, 42, 30, 22)
+        val dimCandidates = listOf(initialMaxDim, (initialMaxDim * 0.72f).toInt().coerceAtLeast(420), 400, 300, 220)
+        val qualityCandidates = listOf(80, 68, 54, 40, 28, 18)
         var lastEncoded = ""
         for (dim in dimCandidates) {
             val scaled = scaleBitmapDown(bitmap, dim)

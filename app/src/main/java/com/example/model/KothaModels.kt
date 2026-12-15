@@ -184,6 +184,7 @@ data class UserPrivate(
     @get:PropertyName("isVerified")
     val isVerified: Boolean = false,
     val verificationStatus: String = "NONE",
+    val verifiedAt: Timestamp? = null,
     val verificationRejectReason: String = "",
     val topTalker: Boolean = false,
     val withdrawBalanceTaka: Long = 0L,
@@ -200,7 +201,18 @@ data class UserPrivate(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun effectiveVerified(): Boolean = verified || isVerified
+    fun effectiveVerified(): Boolean =
+        verified ||
+            isVerified ||
+            verificationStatus.equals("APPROVED", ignoreCase = true) ||
+            verificationStatus.equals("VERIFIED", ignoreCase = true)
+
+    fun isVerificationPending(): Boolean =
+        !effectiveVerified() && verificationStatus.equals("PENDING", ignoreCase = true)
+
+    fun isVerificationRejected(): Boolean =
+        !effectiveVerified() && verificationStatus.equals("REJECTED", ignoreCase = true)
+
     fun totalVideoCallsAvailable(): Long = freeVideoCallsLeft + dailyBonusVideoLeft
     fun totalAudioCallsAvailable(): Long = freeAudioCallsLeft + dailyBonusAudioLeft
     fun isSubscriptionValidNow(nowMs: Long = System.currentTimeMillis()): Boolean =

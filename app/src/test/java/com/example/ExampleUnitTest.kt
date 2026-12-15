@@ -109,6 +109,11 @@ class ExampleUnitTest {
         val user = UserPrivate(verified = true, topTalker = true)
         assertTrue(user.effectiveVerified())
         assertTrue(UserPrivate(isVerified = true).effectiveVerified())
+        assertTrue(UserPrivate(verificationStatus = "verified").effectiveVerified())
+        assertTrue(UserPrivate(verificationStatus = "APPROVED").effectiveVerified())
+        assertTrue(UserPrivate(verificationStatus = "PENDING").isVerificationPending())
+        assertFalse(UserPrivate(verified = true, verificationStatus = "PENDING").isVerificationPending())
+        assertTrue(UserPrivate(verificationStatus = "rejected").isVerificationRejected())
         assertTrue(user.isTopTalkerDiscountEligible())
         assertFalse(UserPrivate(verified = false, topTalker = true).isTopTalkerDiscountEligible())
 

@@ -61,6 +61,14 @@ service cloud.firestore {
       return (val is int || val is float) && val >= 0 && val <= 50;
     }
 
+    function isValidVerStatus(s) {
+      return s is string && s.lower() in ['none', 'pending', 'approved', 'verified', 'rejected'];
+    }
+
+    function isValidReviewStatus(s) {
+      return s is string && s.lower() in ['pending', 'approved', 'rejected'];
+    }
+
     function isValidUser(data) {
       return data.keys().hasOnly([
                'userId', 'email', 'phoneNumber', 'displayName', 'gender', 'age', 'dateOfBirth',
@@ -71,7 +79,7 @@ service cloud.firestore {
                'freeAudioCallsLeft', 'dailyBonusVideoLeft', 'dailyBonusAudioLeft',
                'lastBonusDate', 'streakDays', 'subscriptionActive', 'subscriptionPlanDays',
                'subscriptionEndDateMs', 'subscriptionCancelled', 'verified', 'isVerified',
-               'verificationStatus', 'verificationRejectReason', 'topTalker',
+               'verificationStatus', 'verifiedAt', 'verificationRejectReason', 'topTalker',
                'withdrawBalanceTaka', 'lockedWithdrawBalanceTaka', 'totalTalkMinutes',
                'totalGiftsReceived', 'reportCount', 'banLevel', 'bannedUntilMs',
                'warningMessage', 'fakeTrxAttempts', 'blockedUids', 'friendedUids',
@@ -91,7 +99,8 @@ service cloud.firestore {
              data.ownLanguage is string && data.ownLanguage.size() <= 40 &&
              data.appLanguage in ['EN', 'BN'] &&
              (!('isVerified' in data) || data.isVerified is bool) &&
-             data.verificationStatus in ['NONE', 'PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidVerStatus(data.verificationStatus) &&
+             (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp) &&
              (!('verificationRejectReason' in data) || (data.verificationRejectReason is string && data.verificationRejectReason.size() <= 300)) &&
              data.coinBalance is int && data.coinBalance >= 0 &&
              data.withdrawBalanceTaka is int && data.withdrawBalanceTaka >= 0 &&
@@ -210,9 +219,11 @@ service cloud.firestore {
              (!('selfiePhotoURL' in data) || (data.selfiePhotoURL is string && data.selfiePhotoURL.size() <= 1500)) &&
              (!('docPhotoBase64' in data) || (data.docPhotoBase64 is string && data.docPhotoBase64.size() <= 400000)) &&
              (!('selfiePhotoBase64' in data) || (data.selfiePhotoBase64 is string && data.selfiePhotoBase64.size() <= 400000)) &&
+             (!('nidImage' in data) || (data.nidImage is string && data.nidImage.size() <= 260000)) &&
+             (!('selfieImage' in data) || (data.selfieImage is string && data.selfieImage.size() <= 260000)) &&
              data.selfieCaptured is bool &&
              (!('aiAssessment' in data) || (data.aiAssessment is string && data.aiAssessment.size() <= 1000)) &&
-             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isValidReviewStatus(data.status) &&
              (!('rejectReason' in data) || (data.rejectReason is string && data.rejectReason.size() <= 300)) &&
              (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -364,43 +375,51 @@ service cloud.firestore {
                        incoming().lockedWithdrawBalanceTaka == 0 &&
                        (!('fakeTrxAttempts' in incoming()) || incoming().fakeTrxAttempts == 0) &&
                        isValidUser(incoming());
-      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt && (
-                         (isOwner(userId) && (
-                           (
-                             incoming().verified == existing().verified &&
-                             (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
-                             incoming().topTalker == existing().topTalker &&
-                             incoming().banLevel == existing().banLevel &&
-                             incoming().bannedUntilMs == existing().bannedUntilMs &&
-                             incoming().get('fakeTrxAttempts', 0) == existing().get('fakeTrxAttempts', 0) &&
-                             (!existing().verified || incoming().displayName == existing().displayName) &&
-                             !incoming().diff(existing()).affectedKeys().hasAny([
-                               'userId', 'email', 'gender', 'age', 'dateOfBirth', 'country',
-                               'verified', 'isVerified', 'topTalker', 'reportCount',
-                               'banLevel', 'bannedUntilMs', 'fakeTrxAttempts', 'createdAt'
-                             ])
-                           ) ||
-                           (
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fakeTrxAttempts', 'banLevel', 'bannedUntilMs', 'warningMessage', 'updatedAt'
-                             ]) &&
-                             incoming().fakeTrxAttempts is int &&
-                             incoming().fakeTrxAttempts == existing().get('fakeTrxAttempts', 0) + 1 &&
-                             incoming().fakeTrxAttempts <= 3 &&
-                             incoming().banLevel >= existing().banLevel &&
-                             incoming().bannedUntilMs >= existing().bannedUntilMs &&
-                             (incoming().fakeTrxAttempts < 3 || (incoming().banLevel == 1 && incoming().bannedUntilMs > 0))
-                           )
-                         )) ||
-                         isMainAdmin() ||
+      allow update: if isSignedIn() && isValidId(userId) && (
+                         (isOwner(userId) &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt && (
+                            (
+                              incoming().verified == existing().verified &&
+                              (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
+                              incoming().topTalker == existing().topTalker &&
+                              incoming().banLevel == existing().banLevel &&
+                              incoming().bannedUntilMs == existing().bannedUntilMs &&
+                              incoming().get('fakeTrxAttempts', 0) == existing().get('fakeTrxAttempts', 0) &&
+                              (!existing().verified || incoming().displayName == existing().displayName) &&
+                              !incoming().diff(existing()).affectedKeys().hasAny([
+                                'userId', 'email', 'gender', 'age', 'dateOfBirth', 'country',
+                                'verified', 'isVerified', 'verifiedAt', 'topTalker', 'reportCount',
+                                'banLevel', 'bannedUntilMs', 'fakeTrxAttempts', 'createdAt'
+                              ]) &&
+                              isValidUser(incoming())
+                            ) ||
+                            (
+                              incoming().diff(existing()).affectedKeys().hasOnly([
+                                'fakeTrxAttempts', 'banLevel', 'bannedUntilMs', 'warningMessage', 'updatedAt'
+                              ]) &&
+                              incoming().fakeTrxAttempts is int &&
+                              incoming().fakeTrxAttempts == existing().get('fakeTrxAttempts', 0) + 1 &&
+                              incoming().fakeTrxAttempts <= 3 &&
+                              incoming().banLevel >= existing().banLevel &&
+                              incoming().bannedUntilMs >= existing().bannedUntilMs &&
+                              (incoming().fakeTrxAttempts < 3 || (incoming().banLevel == 1 && incoming().bannedUntilMs > 0)) &&
+                              isValidUser(incoming())
+                            )
+                          )) ||
                          (isAdminOrModerator() &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'verified', 'isVerified', 'verificationStatus', 'verificationRejectReason',
-                             'reportCount', 'banLevel', 'bannedUntilMs', 'warningMessage',
-                             'fakeTrxAttempts', 'updatedAt'
-                           ]))
+                           (!('verified' in incoming()) || incoming().verified is bool) &&
+                           (!('isVerified' in incoming()) || incoming().isVerified is bool) &&
+                           (!('verificationStatus' in incoming()) || isValidVerStatus(incoming().verificationStatus)) &&
+                           (!('verifiedAt' in incoming()) || incoming().verifiedAt == null || incoming().verifiedAt is timestamp) &&
+                           incoming().updatedAt is timestamp && (
+                             isMainAdmin() ||
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'verified', 'isVerified', 'verificationStatus', 'verifiedAt', 'verificationRejectReason',
+                               'reportCount', 'banLevel', 'bannedUntilMs', 'warningMessage',
+                               'fakeTrxAttempts', 'updatedAt'
+                             ])
+                           ))
                        );
     }
 
@@ -412,22 +431,23 @@ service cloud.firestore {
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        incoming().topTalker == false &&
                        isValidPublicProfile(incoming());
-      allow update: if isSignedIn() && isValidId(userId) && isValidPublicProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt && (
-                         (isOwner(userId) &&
-                           incoming().verified == existing().verified &&
-                           (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
-                           incoming().topTalker == existing().topTalker &&
-                           (!existing().verified || incoming().displayName == existing().displayName) &&
-                           incoming().diff(existing()).affectedKeys().hasOnly([
-                             'displayName', 'avatarUrl', 'aboutMe', 'ownLanguage',
-                             'preferredGender', 'audioEnabled', 'videoEnabled',
-                             'online', 'freeNow', 'showStatsPublicly',
-                             'totalTalkMinutes', 'totalGiftsReceived', 'lastOnlineAt', 'updatedAt'
-                           ])) ||
-                         isMainAdmin() ||
+      allow update: if isSignedIn() && isValidId(userId) && (
+                         (isOwner(userId) && isValidPublicProfile(incoming()) &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().verified == existing().verified &&
+                          (!('isVerified' in incoming()) || incoming().isVerified == existing().get('isVerified', false)) &&
+                          incoming().topTalker == existing().topTalker &&
+                          (!existing().verified || incoming().displayName == existing().displayName) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'displayName', 'avatarUrl', 'aboutMe', 'ownLanguage',
+                            'preferredGender', 'audioEnabled', 'videoEnabled',
+                            'online', 'freeNow', 'showStatsPublicly',
+                            'totalTalkMinutes', 'totalGiftsReceived', 'lastOnlineAt', 'updatedAt'
+                          ])) ||
+                         (isMainAdmin() && incoming().updatedAt is timestamp) ||
                          (isAdminOrModerator() &&
+                           incoming().updatedAt is timestamp &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'verified', 'isVerified', 'topTalker', 'online', 'freeNow', 'updatedAt'
                            ]))
@@ -518,27 +538,34 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdminOrModerator());
       allow create: if isSignedIn() && isValidId(verificationId) &&
                        incoming().userId == request.auth.uid &&
-                       incoming().status == 'PENDING' &&
+                       incoming().status.lower() == 'pending' &&
                        isValidVerification(incoming());
-      allow update: if isSignedIn() && isValidId(verificationId) &&
-                       isAdminOrModerator() &&
-                       isValidVerification(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'status', 'reviewedBy', 'rejectReason',
-                         'documentPhotoURL', 'selfiePhotoURL',
-                         'docPhotoBase64', 'selfiePhotoBase64', 'updatedAt'
-                       ]) &&
-                       (
-                         incoming().status == 'PENDING' ||
-                         (
-                           (!('documentPhotoURL' in incoming()) || incoming().documentPhotoURL == '') &&
-                           (!('selfiePhotoURL' in incoming()) || incoming().selfiePhotoURL == '') &&
-                           (!('docPhotoBase64' in incoming()) || incoming().docPhotoBase64 == '') &&
-                           (!('selfiePhotoBase64' in incoming()) || incoming().selfiePhotoBase64 == '')
-                         )
-                       );
+      allow update: if isSignedIn() && isValidId(verificationId) && (
+                       (existing().userId == request.auth.uid &&
+                        incoming().userId == request.auth.uid &&
+                        incoming().status.lower() == 'pending' &&
+                        isValidVerification(incoming())) ||
+                       (isAdminOrModerator() &&
+                        isValidReviewStatus(incoming().status) &&
+                        incoming().updatedAt is timestamp &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'status', 'reviewedBy', 'rejectReason',
+                          'documentPhotoURL', 'selfiePhotoURL',
+                          'docPhotoBase64', 'selfiePhotoBase64',
+                          'nidImage', 'selfieImage', 'updatedAt'
+                        ]) &&
+                        (
+                          incoming().status.lower() == 'pending' ||
+                          (
+                            (!('documentPhotoURL' in incoming()) || incoming().documentPhotoURL == '') &&
+                            (!('selfiePhotoURL' in incoming()) || incoming().selfiePhotoURL == '') &&
+                            (!('docPhotoBase64' in incoming()) || incoming().docPhotoBase64 == '') &&
+                            (!('selfiePhotoBase64' in incoming()) || incoming().selfiePhotoBase64 == '') &&
+                            (!('nidImage' in incoming()) || incoming().nidImage == '') &&
+                            (!('selfieImage' in incoming()) || incoming().selfieImage == '')
+                          )
+                        ))
+                     );
     }
 
     match /withdraw_requests/{withdrawId} {

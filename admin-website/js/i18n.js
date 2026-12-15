@@ -144,11 +144,13 @@ const STRINGS = {
     verNoSelfiePhoto: "No selfie photo",
     verRejectPlaceholder: "Rejection reason (required if rejecting)",
     verApproveBtn: "Approve & Grant Blue Tick",
+    verApprovingBtn: "Approving...",
     verRejectBtn: "Reject with Reason",
+    verRejectingBtn: "Rejecting...",
     verRecentHeading: "Recent Verification Decisions",
     verNeedReason: "Please enter a rejection reason.",
-    verApprovedToast: "Approved {name} & granted verified badge.",
-    verRejectedToast: "Rejected {name}.",
+    verApprovedToast: "Approved Successfully",
+    verRejectedToast: "Rejected Successfully",
 
     // Payments (Coin & Subscribe)
     payCoinHeading: "Pending Coin Requests ({count})",
@@ -466,11 +468,13 @@ const STRINGS = {
     verNoSelfiePhoto: "সেলফি ছবি নেই",
     verRejectPlaceholder: "বাতিলের কারণ লিখুন (বাতিল করতে হলে আবশ্যক)",
     verApproveBtn: "অনুমোদন ও ব্লু টিক দিন",
+    verApprovingBtn: "অনুমোদন হচ্ছে...",
     verRejectBtn: "কারণসহ বাতিল করুন",
+    verRejectingBtn: "বাতিল হচ্ছে...",
     verRecentHeading: "সাম্প্রতিক ভেরিফিকেশন সিদ্ধান্ত",
     verNeedReason: "অনুগ্রহ করে বাতিলের কারণ লিখুন।",
-    verApprovedToast: "{name}-কে অনুমোদন ও ভেরিফায়েড ব্যাজ দেওয়া হয়েছে।",
-    verRejectedToast: "{name}-এর ভেরিফিকেশন বাতিল হয়েছে।",
+    verApprovedToast: "Approved Successfully",
+    verRejectedToast: "Rejected Successfully",
 
     // Payments
     payCoinHeading: "অপেক্ষমান কয়েন অনুরোধ ({count})",

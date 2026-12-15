@@ -404,7 +404,7 @@ fun MyProfileScreen(
                 }
             }
 
-            if (user.verificationStatus == "PENDING") {
+            if (user.isVerificationPending()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -417,7 +417,7 @@ fun MyProfileScreen(
                         }
                     }
                 }
-            } else if (user.verificationStatus == "REJECTED" && !user.effectiveVerified()) {
+            } else if (user.isVerificationRejected()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(18.dp),
@@ -498,7 +498,7 @@ fun MyProfileScreen(
                         Text(
                             text = when {
                                 user.effectiveVerified() -> strings.verifiedBadge
-                                user.verificationStatus == "PENDING" -> strings.pendingShort
+                                user.isVerificationPending() -> strings.pendingShort
                                 else -> strings.verifyNow
                             }
                         )
@@ -740,7 +740,35 @@ fun VerifyScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (user.verificationStatus == "PENDING") {
+            if (user.effectiveVerified()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = VerifiedBlue.copy(alpha = 0.14f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Filled.Verified, contentDescription = strings.verifiedBadge, tint = VerifiedBlue, modifier = Modifier.size(36.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = strings.verifiedBadge,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VerifiedBlue
+                                )
+                                Text(
+                                    text = strings.verifiedNameLockedHint,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (user.isVerificationPending()) {
                 item {
                     Card(
                         shape = RoundedCornerShape(22.dp),
@@ -762,7 +790,7 @@ fun VerifyScreen(
                     }
                 }
             } else {
-                if (user.verificationStatus == "REJECTED") {
+                if (user.isVerificationRejected()) {
                     item {
                         Card(
                             shape = RoundedCornerShape(20.dp),

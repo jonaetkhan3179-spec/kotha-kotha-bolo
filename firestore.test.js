@@ -1077,4 +1077,87 @@ test("Fake/Duplicate TrxID block system, usedTrxIds uniqueness, public maintenan
   );
 });
 
+test("verifications/{uid} supports nidImage/selfieImage <= 200KB, enforces image wipe, and admin approves legacy user doc with verifiedAt", async () => {
+  const now = new Date(Date.now() - 2000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("admins").doc(MOD_UID).set({
+      userId: MOD_UID,
+      email: "mod@baatkiya.app",
+      role: "MODERATOR",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID, { verificationStatus: "PENDING" }),
+      legacyToken: "old_field_present",
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const modDb = testEnv.authenticatedContext(MOD_UID).firestore();
+
+  // Owner creates verifications/{uid} with nidImage + selfieImage
+  await assertSucceeds(
+    aliceDb.collection("verifications").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      userName: "Kotha-JK",
+      profileAvatar: "",
+      age: 22,
+      dob: "2004-05-10",
+      phone: "01749967789",
+      docType: "NID",
+      docFullName: "Kotha JK",
+      nidLast4: "7789",
+      documentPhotoURL: "",
+      selfiePhotoURL: "",
+      docPhotoBase64: "",
+      selfiePhotoBase64: "",
+      nidImage: "data:image/jpeg;base64,nid200kb",
+      selfieImage: "data:image/jpeg;base64,selfie200kb",
+      selfieCaptured: true,
+      status: "PENDING",
+      reviewedBy: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Approving WITHOUT clearing nidImage fails
+  await assertFails(
+    modDb.collection("verifications").doc(ALICE_UID).update({
+      status: "approved",
+      reviewedBy: MOD_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Approving WITH clearing nidImage + selfieImage and setting users verificationStatus="verified" + verifiedAt succeeds
+  await assertSucceeds(
+    modDb.collection("verifications").doc(ALICE_UID).update({
+      status: "approved",
+      rejectReason: "",
+      docPhotoBase64: "",
+      selfiePhotoBase64: "",
+      nidImage: "",
+      selfieImage: "",
+      documentPhotoURL: "",
+      selfiePhotoURL: "",
+      reviewedBy: MOD_UID,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    modDb.collection("users").doc(ALICE_UID).update({
+      verified: true,
+      isVerified: true,
+      verificationStatus: "verified",
+      verifiedAt: new Date(Date.now() - 500),
+      verificationRejectReason: "",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+
 

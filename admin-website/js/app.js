@@ -227,13 +227,15 @@ export function renderCurrentPage() {
   const page = pages.find((p) => p.id === state.currentPageId) || pages[0];
   pageTitleEl.textContent = resolvePageTitle(page);
   preserveDraftsAndFocus(pageContentEl, () => {
+    pageContentEl.onclick = null;
     page.render(pageContentEl, {
       state,
       data: state.data,
       isMainAdmin: state.isMainAdmin,
       firebaseUser: state.firebaseUser,
       adminDoc: state.adminDoc,
-      navigateTo
+      navigateTo,
+      rerender: renderCurrentPage
     });
   });
 }
